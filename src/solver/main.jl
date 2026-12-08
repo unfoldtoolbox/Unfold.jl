@@ -114,20 +114,24 @@ function solver_main(
 
     @debug "solver types" typeof(Ĥ) typeof(dataP) typeof(prepared[1]) typeof(data) typeof(X)
     # we have to put the solve-timer outside, because it clashes with multithreading
-    @timeit to "solve" Unfold.@maybe_threads multithreading for ch = 1:size(dataP, 2)
-        # init solver with previous fit
-        ch == 1 || multithreading || copyto!(view(Ĥ, ch, :, :), view(Ĥ, ch - 1, :, :))
+    @timeit to "solve" _foreach_chunk(size(dataP, 2), multithreading) do chs
+        # each thread gets its own copy of the scratch buffers (e.g. X'y), single-threaded we work in place
+        prep = multithreading ? _scratch_copy(prepared) : prepared
+        for ch in chs
+            # init solver with previous fit
+            ch == first(chs) || copyto!(view(Ĥ, ch, :, :), view(Ĥ, ch - 1, :, :))
 
-        for t = 1:size(dataP, 3) # for 2D, this will aways be one; for 3D this will traverse timepoints
-            view_Ĥ = view(Ĥ, ch, :, t)
-            view_dataP = view(dataP, :, ch, t)
-            # run the solver function - bychannel designs have one prepared entry per channel
-            h = solver_fun!(view_Ĥ, view_dataP, _channel_prepared(prepared, ch)...)
+            for t = 1:size(dataP, 3) # for 2D, this will aways be one; for 3D this will traverse timepoints
+                view_Ĥ = view(Ĥ, ch, :, t)
+                view_dataP = view(dataP, :, ch, t)
+                # run the solver function - bychannel designs have one prepared entry per channel
+                h = solver_fun!(view_Ĥ, view_dataP, _channel_prepared(prep, ch)...)
 
-            # save the history
-            solver_history[ch] = h
+                # save the history
+                solver_history[ch] = h
 
-            next!(p)
+                next!(p)
+            end
         end
     end
     finish!(p)
@@ -155,6 +159,11 @@ function solver_main(
     return modelfit
 
 end
+
+# vectors in the prepared state are scratch space (e.g. X'y) the solvers write into; matrices
+# and factorizations are only read. bychannel states are per channel, so never shared by threads
+_scratch_copy(p::Tuple) = map(x -> x isa AbstractVector ? copy(x) : x, p)
+_scratch_copy(p) = p
 
 # bychannel designs: `prepared` is a Vector with one entry per channel; shared designs are a
 # Tuple and are the same for all channels
