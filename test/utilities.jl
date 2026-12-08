@@ -290,3 +290,24 @@ end
     end
 
 end
+
+@testset "copy_eventinfo" begin
+    evts = DataFrame(
+        event = ["R", "S", "R", "S", "R"],
+        latency = [5, 10, 14, 30, 33],
+        rt = [0, 0, 4, 0, 3],
+    )
+    # default search_fun (:closest)
+    e = copy_eventinfo(evts, "R" => "S", "rt" => "rt_closest")
+    @test e.rt_closest[[2, 4]] == [4, 3]
+
+    # the first response has no stimulus before it: skipped, not copied to the first stimulus
+    e = @test_logs (:warn, r"1 source event") copy_eventinfo(
+        evts,
+        "R" => "S",
+        "rt" => "rt_back";
+        search_fun = :backward,
+    )
+    @test e.rt_back[[2, 4]] == [4, 3]
+    @test all(ismissing, e.rt_back[[1, 3, 5]])
+end
