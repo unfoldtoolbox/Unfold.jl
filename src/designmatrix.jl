@@ -598,6 +598,11 @@ function time_expand_firdiag(
     #    @debug "Xorg eltype" T
     @assert width(basisfunction) == height(basisfunction)
     w = width(basisfunction)
+    # the CSC buffers below need the rows of each column in ascending order
+    if !issorted(onsets)
+        p = sortperm(onsets)
+        Xorg, onsets = Xorg[p, :], onsets[p]
+    end
     adjusted_onsets = Int.(floor.(onsets .+ shift_onset(basisfunction)))
 
     @assert (minimum(onsets) + shift_onset(basisfunction) .- 1 + w) > 0
@@ -638,23 +643,19 @@ function time_expand_firdiag(
 
 
 
-    m = adjusted_onsets[end, 1] + w - 1
+    m = adjusted_onsets[end] + w - 1
     n = w * size(Xorg, 2)
 
     SparseArrays._goodbuffers(Int(m), Int(n), colptr, I, V) || throw(
         ArgumentError(
-            "Invalid buffers for SparseMatrixCSC construction n=$n, colptr=$(summary(colptr)), rowval=$(summary(rowval)), nzval=$(summary(nzval))",
+            "Invalid buffers for SparseMatrixCSC construction n=$n, colptr=$(summary(colptr)), rowval=$(summary(I)), nzval=$(summary(V))",
         ),
     )
-
-    Ti = promote_type(eltype(colptr), eltype(I))
-    SparseArrays.sparse_check_Ti(m, n, Ti)
     SparseArrays.sparse_check(n, colptr, I, V)
-    # silently shorten rowval and nzval to usable index positions.
-    maxlen = abs(widemul(m, n))
-    isbitstype(Ti) && (maxlen = min(maxlen, typemax(Ti) - 1))
 
-    return SparseMatrixCSC(m, n, colptr, I, V)
+    A = SparseMatrixCSC(m, n, colptr, I, V)
+    # events at the same latency store the same row twice in a column; `sparse` sums them
+    return allunique(adjusted_onsets) ? A : sparse(findnz(A)..., m, n)
     #return reduce(hcat, Xdc_list)
 
 
