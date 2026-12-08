@@ -37,21 +37,17 @@ function predict(
     onsets::Vector,
     timewindow::NTuple{2,Int},
 ) where {Tcoef,TX}
-    # Create an empty array for the residuals
     # Note there is a +1 because start and stop indices are both included in the interval
-    yhat = Array{Union{TX,Tcoef}}(
-        undef,
-        size(coefs, 1),
-        timewindow[2] - timewindow[1] + 1,
-        length(onsets),
-    )
+    dims = (size(coefs, 1), timewindow[2] - timewindow[1] + 1, length(onsets))
+    # samples outside of the designmatrix have no prediction: only then we need `missing`
+    outside = any(o -> o + timewindow[1] < 1 || o + timewindow[2] > size(X, 1), onsets)
+    yhat = outside ? missings(Union{TX,Tcoef}, dims) : Array{Union{TX,Tcoef}}(undef, dims)
     for event in eachindex(onsets)
 
         event_range_temp = (onsets[event]+timewindow[1]):(onsets[event]+timewindow[2])
 
         # Clip indices that are outside of the design matrix (i.e. before the start or after the end)
-        #indices_inside_data = 0 .< event_range_temp .< size(data, 2)
-        indices_inside_data = 0 .< event_range_temp .< size(X, 1)
+        indices_inside_data = 0 .< event_range_temp .<= size(X, 1)
         event_range = event_range_temp[indices_inside_data]
 
         # Calculate residuals
@@ -80,7 +76,7 @@ function _residuals(
 
         # Clip indices that are outside of the design matrix (i.e. before the start or after the end)
 
-        indices_inside_data = 0 .< event_range_temp .< size(y, 2)
+        indices_inside_data = 0 .< event_range_temp .<= size(y, 2)
         event_range = event_range_temp[indices_inside_data]
 
 
@@ -117,7 +113,8 @@ end
 
     parent_ix = [p[1] for p in parentindices.(Unfold.events(uf))]
     # run residuals for each subset of pred + subset of data
-    res_combined = similar(checked_data)
+    # trials that belong to no modelled event have no prediction: their residual is the data
+    res_combined = copy(checked_data)
 
     for i in range(1, length(parent_ix))
         res_combined[:, :, parent_ix[i]] .=
