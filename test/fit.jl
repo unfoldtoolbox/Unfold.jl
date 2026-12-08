@@ -406,3 +406,13 @@ end
     se2 = Unfold.solver_default(X, y2; stderror = true, show_progress = false).standarderror
     @test vec(se2) ≈ se2_ols
 end
+
+@testset "standard errors with a missing sample in one channel" begin
+    rng = StableRNG(3)
+    X = hcat(ones(200), randn(rng, 200))
+    data = Array{Union{Missing,Float64}}(randn(rng, 2, 200))
+    data[1, 10] = missing
+    m = Unfold.solver_default(X, data; stderror = true, show_progress = false)
+    @test size(m.standarderror) == (2, 2)
+    @test !any(ismissing, m.standarderror)
+end
