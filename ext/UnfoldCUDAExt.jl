@@ -4,15 +4,18 @@ using Unfold
 using CUDA.CUSPARSE
 using LinearAlgebra
 
-function Unfold.prepare(X, data::CuArray{T,2}) where {T<:Number}
+# AnyCuArray: `fit!` passes views (SubArray) of the data, which are no `CuArray`
+function Unfold.prepare(X, data::AnyCuArray{T,2}) where {T<:Number}
     X_out = CuSparseMatrixCSC{T}(X)
     Y = CuArray{T}(data') # ch last!
     Ĥ = CUDA.zeros(T, size(Y, 2), size(X, 2))
     return Ĥ, Y, (X_out,)
 end
-prepare_XTX(Ĥ, data::Adjoint{T,CuArray}, X) where {T} = prepare_XTX(Ĥ, CuArray{T}(data), X)
+# `collect` (the CPU fallback) on a transposed GPU array would index scalar-wise
+Unfold.prepare_XTX(Ĥ, data::Adjoint{T,<:AnyCuArray}, X::Tuple) where {T} =
+    Unfold.prepare_XTX(Ĥ, CuArray{T}(data), X)
 
-function Unfold.prepare(X, data::CuArray{T,3}) where {T<:Number}
+function Unfold.prepare(X, data::AnyCuArray{T,3}) where {T<:Number}
     X_out = CuSparseMatrixCSC{T}(X)
     Y = CuArray{T}(permutedims(data, [3, 1, 2])) # trials - ch - time
     Ĥ = CUDA.zeros(T, size(Y, 2), size(Y, 3), size(X, 2))
