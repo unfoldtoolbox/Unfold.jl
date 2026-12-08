@@ -175,9 +175,6 @@ _permuteback(Ĥ::AbstractMatrix) = Ĥ
 
 #----
 using StatsBase: var
-# unbiased residual variance of an OLS fit: RSS / (n - p)
-_residual_variance(r, p) = sum(abs2, r) / (length(r) - p)
-
 function calculate_stderror(
     Xdc,
     data::AbstractMatrix,
@@ -202,15 +199,11 @@ function calculate_stderror(
         "Autocorrelation was NOT taken into account. Therefore SE are UNRELIABLE. Use at your own discretion"
     )
 
-    se = Array{T}(undef, size(data, 1), size(Xdc, 2))
-    for ch = 1:size(data, 1)
-        residualVar = _residual_variance(data[ch, :] .- Xdc * beta[ch, :], size(Xdc, 2))
-        @assert(!isnan(residualVar), "residual Variance was NaN")
-        hat = hat_prime .* residualVar
-        #se = sqrt(diag(cfg.contrast(:,:)*hat*cfg.contrast(:,:)'));
-        se[ch, :] = sqrt.(diag(hat))
-    end
-    return se
+    # unbiased residual variance per channel: RSS / (n - p)
+    residualVar =
+        sum(abs2, data .- predict(Xdc, beta); dims = 2) ./ (size(Xdc, 1) - size(Xdc, 2))
+    @assert(!any(isnan, residualVar), "residual Variance was NaN")
+    return Array{T}(sqrt.(residualVar .* diag(hat_prime)'))
 end
 function calculate_stderror(
     X,
@@ -222,12 +215,13 @@ function calculate_stderror(
     # Hat matrix
     hat_prime = inv(Matrix(X' * X))
 
+    res = data .- predict(X, beta) # ch x time x trials, missing where data is missing
     se = Array{T2}(undef, size(data, 1), size(data, 2), size(X, 2))
     for ch = 1:size(data, 1)
         for t = 1:size(data, 2)
-            ix = .!ismissing.(data[ch, t, :])
-            # Calculate residual variance
-            residualVar = _residual_variance(data[ch, t, ix] .- X[ix, :] * beta[ch, t, :], size(X, 2))
+            ix = .!ismissing.(res[ch, t, :])
+            # unbiased residual variance: RSS / (n - p)
+            residualVar = sum(abs2, res[ch, t, ix]) / (count(ix) - size(X, 2))
             @assert(!isnan(residualVar), "residual Variance was NaN")
             # trials with missings were not part of the fit, so not of its hat matrix either
             hat = (all(ix) ? hat_prime : inv(Matrix(X[ix, :]' * X[ix, :]))) .* residualVar
