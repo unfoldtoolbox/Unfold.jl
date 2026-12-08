@@ -590,9 +590,6 @@ function StatsAPI.r2(
     return dropdims(1 .- res_var ./ null_var, dims = maxdim)
 end
 
-_var(d::AbstractVector) = var(d) # cont-time only
-_var(d::AbstractMatrix) = var(d, dims = 2)[:, 1] # ch x conttime, or time x epoch
-_var(d::AbstractArray) = var(d, dims = 3)[:, :, 1] # ch x time x epoch
 
 """
 Returns the rows in the designmatrix X that have only 0's. A useful heuristic to find out which parts of the data were actually modelled

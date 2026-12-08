@@ -453,55 +453,6 @@ function StatsModels.modelcols(term::TimeExpandedTerm, tbl)
 end
 
 
-# helper function to get the ranges from where to where the basisfunction is added
-function get_timeexpanded_time_range(onset, basisfunction)
-    npos = sum(times(basisfunction) .>= 0)
-    nneg = sum(times(basisfunction) .< 0)
-
-    #basis = kernel(basisfunction)(onset)
-
-    fromRowIx = floor(onset) - nneg
-    toRowIx = floor(onset) + npos
-
-    range(fromRowIx, stop = toRowIx)
-end
-
-
-function timeexpand_cols_allsamecols(bases, ncolsBasis::Int, ncolsX)
-    repeatEach = length(nzrange(bases[1], 1))
-    cols_r = UnitRange{Int64}[
-        ((1:ncolsBasis) .+ ix * ncolsBasis) for ix in (0:(ncolsX-1)) for b = 1:length(bases)
-    ]
-
-    cols = reduce(vcat, cols_r)
-
-    cols = repeat(cols, inner = repeatEach)
-    return cols
-end
-
-"""
-$(SIGNATURES)
-
-
-calculates in which rows the individual event-basisfunctions should go in Xdc
-
-see also timeexpand_rows timeexpand_vals
-"""
-function timeexpand_cols(basisfunction, bases, ncolsBasis, ncolsX)
-    # we can generate the columns much faster, if all bases output the same number of columns
-    fastpath = time_expand_allBasesSameCols(basisfunction, bases, ncolsBasis)
-    #fastpath = false
-
-    @debug "fastpath" fastpath
-    fastpath = false
-    #    @debug isa(basisfunction.scale_duration, Bool)
-    if fastpath
-        return timeexpand_cols_allsamecols(bases, ncolsBasis, ncolsX)
-    else
-        return timeexpand_cols_generic(bases, ncolsBasis, ncolsX)
-    end
-end
-
 function timeexpand_cols_generic(bases, ncolsBasis, ncolsX)
     # it could happen, e.g. for bases that are duration modulated, that each event has different amount of columns
     # in that case, we have to go the slow route
@@ -714,74 +665,6 @@ end
 
 
 
-function spdiagm_diag_colwise(diagsz, onsets, values::AbstractVector{T}) where {T}
-
-    ncoeffs = diagsz * length(onsets)
-    I = Vector{Int}(undef, ncoeffs)
-    #J = Vector{Int}(undef, ncoeffs)
-    colptr = 1:length(onsets):(ncoeffs+1) |> collect
-    V = Vector{T}(undef, ncoeffs)
-    r = 1
-    for c = 1:diagsz
-        for (i, o) in enumerate(onsets)
-            v = values[i]
-
-
-            I[r] = o + c
-            #J[r] = c
-
-            V[r] = v
-            r = r + 1
-        end
-    end
-    return (onsets[end] + diagsz, diagsz, colptr, I, V)
-end
-
-"""
-Speed improved version of spdiagm, takes a single float value instead of a vector, like a version of spdiagm that takes in a UniformScaling
-
-
-e.g.
-> sz = 5
-> ix = [1,3,10]
-> spdiagm_diag(sz,(.-ix.=>1)...)
-"""
-function spdiagm_diag(diagsz, kv::Pair{<:Integer,T}...) where {T}
-
-    ncoeffs = diagsz * length(kv)
-    I = Vector{Int}(undef, ncoeffs)
-    J = Vector{Int}(undef, ncoeffs)
-    V = Vector{T}(undef, ncoeffs)
-    i = 0
-    m = 0
-    n = 0
-    for p in kv
-        k = p.first # e.g. -1
-        v = p.second # e.g. [1,2,3,4,5]
-        if k < 0
-            row = -k
-            col = 0
-        elseif k > 0
-            row = 0
-            col = k
-        else
-            row = 0
-            col = 0
-        end
-
-        r = (1+i):(diagsz+i)
-        I[r], J[r] = ((row+1):(row+diagsz), (col+1):(col+diagsz))
-        #copyto!(view(V, r), v)
-        view(V, r) .= v
-
-        m = max(m, row + diagsz)
-        n = max(n, col + diagsz)
-        i += diagsz
-    end
-    return I, J, V, m, n
-end
-
-
 function time_expand(Xorg::AbstractArray, basisfunction::BasisFunction, onsets)
     bases = kernel.(Ref(basisfunction), eachrow(onsets))
     return time_expand(Xorg, basisfunction, onsets, bases)
@@ -795,7 +678,7 @@ function time_expand(Xorg, basisfunction::BasisFunction, onsets, bases)
 
     rows = timeexpand_rows(onsets, bases, shift_onset(basisfunction), ncolsX)
     @debug "cols" size(bases) ncolsBasis ncolsX
-    cols = timeexpand_cols(basisfunction, bases, ncolsBasis, ncolsX)
+    cols = timeexpand_cols_generic(bases, ncolsBasis, ncolsX)
 
     @debug "sizes" size(X) size(rows) size(cols) ncolsX size(bases) ncolsBasis
     vals = timeexpand_vals(bases, X, size(rows), ncolsX)
@@ -813,22 +696,6 @@ function time_expand(Xorg, basisfunction::BasisFunction, onsets, bases)
     dropzeros!(A)
 
     return A
-end
-
-"""
-Helper function to decide whether all bases have the same number of columns per event
-"""
-time_expand_allBasesSameCols(b::FIRBasis, bases, ncolBasis) =
-    isa(b.scale_duration, Bool) ? true : false  # FIRBasis is always fast if scale_duration = false
-function time_expand_allBasesSameCols(basisfunction, bases, ncolsBasis)
-    @debug "time_expand_allBasesSameCols generic reached"
-    fastpath = true
-    for b in eachindex(bases)
-        if length(unique(length.(nzrange.(Ref(bases[b]), 1:ncolsBasis)))) != 1
-            return false
-        end
-    end
-    return true
 end
 
 """
