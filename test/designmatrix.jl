@@ -56,6 +56,7 @@ end
 end
 @testset "customized eventfields" begin
     tbl2 = tbl = DataFrame([1 4]', [:onset])
+    basisfunction = firbasis(τ = (-3, 0), sfreq = 1, name = "testing")
 
     timeexpandterm_latency = Unfold.TimeExpandedTerm(FormulaTerm(Term, Term), basisfunction)
     timeexpandterm_onset = Unfold.TimeExpandedTerm(
