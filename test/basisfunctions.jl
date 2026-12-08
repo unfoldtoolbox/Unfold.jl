@@ -29,7 +29,10 @@
     f_fir = Unfold.firkernel(103.3, range(-0.1, step = 0.01, stop = 0.31))
     @test f_dur == f_fir
 
-
+    # shift_onset must match the number of negative samples, even if τ * sfreq is not exactly integer (-0.07 * 100 = -7.000000000000001)
+    for (τ1, shift) in ((-0.07, -7), (-0.57, -57), (-0.1, -10), (0.29, 29))
+        @test Unfold.shift_onset(firbasis((τ1, 0.5), 100)) == shift
+    end
 end
 
 @testset "FIR duration" begin
