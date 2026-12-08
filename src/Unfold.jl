@@ -20,7 +20,6 @@ using TimerOutputs # debugging fitting times etc. not strictly needed
 using StatsModels
 using ProgressMeter
 using DocStringExtensions # for Docu
-using MLBase # for crossVal
 
 import Term # prettiert output
 using OrderedCollections # for Base.Show
