@@ -178,14 +178,17 @@ function clean_data(
 end
 
 
-macro maybe_threads(multithreading, code)
-    return esc(:(
-        if multithreading
-            Threads.@threads($code)
-        else
-            $code
-        end
-    ))
+"""
+    _foreach_chunk(f, n, multithreading)
+Calls `f(chs)` on `1:n`. Multithreaded, `1:n` is split into one contiguous chunk per thread,
+so `f` can set up per-thread scratch space once, and warm-start each item from the previous
+one in its chunk.
+"""
+function _foreach_chunk(f, n, multithreading)
+    (multithreading && n > 0) || return f(1:n)
+    @sync for chs in Iterators.partition(1:n, cld(n, Threads.nthreads()))
+        Threads.@spawn f(chs)
+    end
 end
 
 

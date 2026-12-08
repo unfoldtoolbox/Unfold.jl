@@ -26,7 +26,7 @@ b .= pinv(X'X)*X'y
 """
 
 function solver_pinv!(beta, data, Xt, R_xx_pinv, R_xy)
-    R_xy = Xt * data # not into the prepared R_xy: it is shared between threads
+    calc_Rxy!(R_xy, Xt, data)
     beta .= R_xx_pinv * R_xy
 end
 function solver_pinv!(beta, data, X_pinv)
@@ -34,7 +34,7 @@ function solver_pinv!(beta, data, X_pinv)
 end
 
 function solver_qr!(beta, data, Xt, R_xx_qr, R_xy)
-    R_xy = Xt * data # not into the prepared R_xy: it is shared between threads
+    calc_Rxy!(R_xy, Xt, data)
     beta .= R_xx_qr \ R_xy
 end
 function solver_qr!(beta, data, X_qr)
@@ -48,7 +48,7 @@ prepare_cholesky(Ĥ, data, all::Tuple) = prepare_cholesky(Ĥ, data, all...)
 prepare_cholesky(Ĥ, data, Xt, R_xx, R_xy) = (Ĥ, data, (Xt, cholesky(R_xx), R_xy))
 
 function solver_cholesky!(beta, data, Xt, XtX_cholesky, R_xy)
-    R_xy = Xt * data # not into the prepared R_xy: it is shared between threads
+    Unfold.calc_Rxy!(R_xy, Xt, data)
     beta .= XtX_cholesky \ R_xy
 end
 
@@ -67,12 +67,12 @@ solver_lsmr!(beta, data, X) = IterativeSolvers.lsmr!(beta, X, data; log = true)[
 
 #----- CG -----
 function solver_cg!(beta, data, Xt, R_xx, R_xy)
-    R_xy = Xt * data # not into the prepared R_xy: it is shared between threads
+    calc_Rxy!(R_xy, Xt, data)
     _, h = Unfold.IterativeSolvers.cg!(beta, R_xx, R_xy, log = true)
 end
 
 #----- Intern -----
 function solver_intern!(beta, data, Xt, R_xx, R_xy)
-    R_xy = Xt * data # not into the prepared R_xy: it is shared between threads
+    calc_Rxy!(R_xy, Xt, data)
     beta .= R_xx \ R_xy
 end
