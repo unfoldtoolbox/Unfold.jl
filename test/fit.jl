@@ -427,3 +427,13 @@ end
     @test size(m.standarderror) == (2, 2)
     @test !any(ismissing, m.standarderror)
 end
+
+@testset "solver history per channel and timepoint" begin
+    rng = StableRNG(4)
+    X = randn(rng, 30, 2)
+    m3 = Unfold.solver_default(X, randn(rng, 2, 4, 30); show_progress = false)
+    @test size(m3.info[3]) == (2, 4)
+    @test all(isassigned.(Ref(m3.info[3]), eachindex(m3.info[3])))
+    m2 = Unfold.solver_predefined(X, randn(rng, 2, 30); solver = :cg, show_progress = false)
+    @test m2.info[3] isa Vector && length(m2.info[3]) == 2
+end

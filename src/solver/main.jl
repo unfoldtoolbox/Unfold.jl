@@ -75,7 +75,7 @@ end
     $(SIGNATURES)
 general purpose solver function. Calls  `prepare_fun` and iterates over the first dimension of `data`, repeatedly calling the `solver_fun`.
 
-- Output of the `solver_fun!` is saved as solver_history
+- Output of the `solver_fun!` is saved as solver_history (channel x time for 3D data)
 - Solutions of channels are initialized from previous channels (starting from ch>=2)
 
 ## Keyword Arguments
@@ -102,12 +102,9 @@ function solver_main(
     stderror = false,
 ) where {T,N}
     to = TimerOutput()
-    solver_history = Array{Any}(undef, size(data, 1))
-
-
-
     @timeit to "prepare" Ĥ, dataP, prepared = prepare_fun(X, data)
     # dataP are permuted data, with repetition x channel [x time]
+    solver_history = Array{Any}(undef, size(dataP, 2), size(dataP, 3)) # channel x time
 
 
     p = Progress(size(dataP, 2) * size(dataP, 3); enabled = show_progress)
@@ -128,7 +125,7 @@ function solver_main(
                 h = solver_fun!(view_Ĥ, view_dataP, _channel_prepared(prep, ch)...)
 
                 # save the history
-                solver_history[ch] = h
+                solver_history[ch, t] = h
 
                 next!(p)
             end
@@ -136,7 +133,9 @@ function solver_main(
     end
     finish!(p)
 
-    fit_info = [prepare_fun, solver_fun!, solver_history]
+    # 2D data have a single "time"; keep the per-channel vector there
+    history = size(solver_history, 2) == 1 ? vec(solver_history) : solver_history
+    fit_info = [prepare_fun, solver_fun!, history]
     @timeit to "stderror&modelfit" if stderror
         _Ĥ = _permuteback(Ĥ)
         _stderror = calculate_stderror(X, data, _Ĥ)
