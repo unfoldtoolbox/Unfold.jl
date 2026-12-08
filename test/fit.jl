@@ -369,3 +369,22 @@ end
 
 
 end
+
+@testset "multithreaded solvers match single-threaded" begin
+    # the X'X solvers used to share one X'y buffer between threads
+    Threads.nthreads() > 1 || @info "run tests with `julia -t 4` to exercise this testset"
+    rng = StableRNG(1)
+    X = randn(rng, 2000, 30)
+    data = randn(rng, 32, 2000)
+    for solver in (:qr, :pinv, :cholesky, :intern, :cg)
+        ref = Unfold.solver_predefined(X, data; solver, show_progress = false).estimate
+        mt = Unfold.solver_predefined(
+            X,
+            data;
+            solver,
+            multithreading = true,
+            show_progress = false,
+        ).estimate
+        @test mt ≈ ref atol = 1e-6 # :cg is iterative and warm-started single-threaded; the race gave errors ~0.1
+    end
+end
