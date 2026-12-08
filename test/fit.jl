@@ -57,6 +57,17 @@ end
     c2 = coeftable(uf_2events)
     @test c2[c2.eventname .== "A", :] == c
 
+    # Symbol event names
+    evts_local.type_sym = Symbol.(evts_local.type)
+    uf_sym = fit(
+        UnfoldModel,
+        [:A => (f, times), :B => (@formula(0 ~ 1), times)],
+        evts_local,
+        data_e;
+        eventcolumn = "type_sym",
+    )
+    @test coeftable(uf_sym).eventname == Symbol.(c2.eventname)
+
     e_uf = effects(Dict(:condtionA => [0, 1]), uf)
     e_uf2 = effects(Dict(:condtionA => [0, 1]), uf_2events)
 

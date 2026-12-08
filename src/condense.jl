@@ -97,7 +97,7 @@ end
         # in case of 1 event, repeat it by ncoefs
         eventnames = repeat([designkeys[1]], ncoefs)
     else
-        eventnames = String[]
+        eventnames = eltype(designkeys)[]
         for (ix, evt) in enumerate(designkeys)
             X_ix = modelmatrix(uf)[ix]
             # bychannel designs store one designmatrix per channel - all share the column count
