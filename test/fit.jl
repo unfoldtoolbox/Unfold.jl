@@ -388,3 +388,21 @@ end
         @test mt ≈ ref atol = 1e-6 # :cg is iterative and warm-started single-threaded; the race gave errors ~0.1
     end
 end
+
+@testset "standard errors use n - p degrees of freedom" begin
+    rng = StableRNG(2)
+    n, p = 20, 5
+    X = hcat(ones(n), randn(rng, n, p - 1))
+    y = randn(rng, 1, 1, n)
+    b = X \ y[1, 1, :]
+    se_ols = sqrt.(diag(inv(X' * X)) .* sum(abs2, y[1, 1, :] .- X * b) ./ (n - p))
+    se = Unfold.solver_default(X, y; stderror = true, show_progress = false).standarderror
+    @test vec(se) ≈ se_ols
+
+    # 2D (continuous-time) path
+    y2 = randn(rng, 1, n)
+    b2 = X \ y2[1, :]
+    se2_ols = sqrt.(diag(inv(X' * X)) .* sum(abs2, y2[1, :] .- X * b2) ./ (n - p))
+    se2 = Unfold.solver_default(X, y2; stderror = true, show_progress = false).standarderror
+    @test vec(se2) ≈ se2_ols
+end

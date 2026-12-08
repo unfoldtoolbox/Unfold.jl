@@ -175,6 +175,9 @@ _permuteback(Ĥ::AbstractMatrix) = Ĥ
 
 #----
 using StatsBase: var
+# unbiased residual variance of an OLS fit: RSS / (n - p)
+_residual_variance(r, p) = sum(abs2, r) / (length(r) - p)
+
 function calculate_stderror(
     Xdc,
     data::AbstractMatrix,
@@ -201,7 +204,7 @@ function calculate_stderror(
 
     se = Array{T}(undef, size(data, 1), size(Xdc, 2))
     for ch = 1:size(data, 1)
-        residualVar = var(data[ch, :] .- Xdc * beta[ch, :])
+        residualVar = _residual_variance(data[ch, :] .- Xdc * beta[ch, :], size(Xdc, 2))
         @assert(!isnan(residualVar), "residual Variance was NaN")
         hat = hat_prime .* residualVar
         #se = sqrt(diag(cfg.contrast(:,:)*hat*cfg.contrast(:,:)'));
@@ -224,10 +227,10 @@ function calculate_stderror(
         for t = 1:size(data, 2)
             ix = .!ismissing.(data[ch, t, :])
             # Calculate residual variance
-            #@show size(data) size(X) size(beta)
-            residualVar = var(data[ch, t, ix] .- X[ix, :] * beta[ch, t, :])
+            residualVar = _residual_variance(data[ch, t, ix] .- X[ix, :] * beta[ch, t, :], size(X, 2))
             @assert(!isnan(residualVar), "residual Variance was NaN")
-            hat = hat_prime .* residualVar
+            # trials with missings were not part of the fit, so not of its hat matrix either
+            hat = (all(ix) ? hat_prime : inv(Matrix(X[ix, :]' * X[ix, :]))) .* residualVar
             #se = sqrt(diag(cfg.contrast(:,:)*hat*cfg.contrast(:,:)'));
             se[ch, t, :] = sqrt.(diag(hat))
         end
