@@ -46,22 +46,17 @@ function solver_krylov(
     p = Progress(size(data, 1); enabled = show_progress)
 
     beta = zeros(T, size(data, 1), size(X, 2)) # had issues with undef
-    Unfold.@maybe_threads multithreading for ch = 1:size(data, 1)
-        @debug ch
-        data_loop = view(data, ch, :)
-        # the solver workspace holds the solution, so threads can't share one
+    Unfold._foreach_chunk(size(data, 1), multithreading) do chs
+        # the solver workspace holds the solution, so each thread needs its own
         ws = multithreading ? Krylov.LsmrSolver(size(X_loop)..., Vector{Float64}) : lsmr_solver
-        # use the previous channel as a starting point
-        #ch == 1 || Krylov.warm_start!(lsmr_solver,beta[ch-1,:])#copyto!(view(beta, ch, :), view(beta, ch-1, :))
-
-        Krylov.solve!(ws, X_loop, data_loop; history = history)
-        beta[ch, :] = Vector(ws.x)
-
-        #beta[ch,:],h = Krylov.lsmr(X_loop,data_loop,history=history)
-
-
-        minfo[ch] = deepcopy(ws.stats)
-        next!(p)
+        for ch in chs
+            @debug ch
+            data_loop = view(data, ch, :)
+            Krylov.solve!(ws, X_loop, data_loop; history = history)
+            beta[ch, :] = Vector(ws.x)
+            minfo[ch] = deepcopy(ws.stats)
+            next!(p)
+        end
     end
     finish!(p)
     if stderror
