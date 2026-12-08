@@ -12,7 +12,7 @@ copy field-info from source to closest target
 
 ## Example
 Copy reaction time values from button press to closest stimulus immediately before button press
-julia> copy_eventinfo!(evts,"button"=>"stimulus","reaction_time";search_fun="s after t")
+julia> copy_eventinfo!(evts,"button"=>"stimulus","reaction_time";search_fun=:backward)
 """
 copy_eventinfo(evts, args...; kwargs...) =
     copy_eventinfo!(deepcopy(evts), args...; kwargs...)
@@ -21,7 +21,7 @@ function copy_eventinfo!(
     evts,
     from_to::Pair,
     field;
-    search_fun = "closest",
+    search_fun = :closest,
     column = "event",
 )
 
@@ -41,26 +41,30 @@ function copy_eventinfo!(
     isempty(source_ix) && error("couldnt find source entries ($source) in evts.$column")
     isempty(target_ix) && error("couldnt find target entries ($target) in evts.$column")
 
-    # for some matching functions we want to find the minimum, but no negative number
-    filter_greaterzero = x -> x >= 0 ? x : Inf
+    # smallest non-negative distance; `nothing` if there is no target in that direction
+    nearest_nonneg = d -> (i = argmin(map(x -> x >= 0 ? x : Inf, d)); d[i] >= 0 ? i : nothing)
 
     if search_fun == :closest
         search_fun = (a, b) -> argmin(abs.(a .- b)) # find closest before or after
     elseif search_fun == :backward
-        search_fun = (s, t) -> argmin(filter_greaterzero.(s .- t)) # source after target
+        search_fun = (s, t) -> nearest_nonneg(s .- t) # source after target
     elseif search_fun == :forward
-        search_fun = (s, t) -> argmin(filter_greaterzero.(t .- s)) # source before target
+        search_fun = (s, t) -> nearest_nonneg(t .- s) # source before target
     elseif !isa(search_fun, Function)
         error("bad search_fun input")
     end
     ix = [search_fun(evts[s, :latency], evts[target_ix, :latency]) for s in source_ix]
-    ix = target_ix[ix]
+    found = .!isnothing.(ix)
+    all(found) ||
+        @warn "$(count(!, found)) source event(s) have no target event in the search direction and are skipped"
+    source_ix = source_ix[found]
+    ix = target_ix[ix[found]]
     payload = evts[source_ix, source_field]
 
     # if targetfield does not exist, create one with Union(missing,target_field_datatype)
     if !any(names(evts) .== target_field)
         evts[!, target_field] =
-            Array{Union{Missing,typeof(payload[1])}}(missing, nrow(evts))
+            Array{Union{Missing,eltype(payload)}}(missing, nrow(evts))
     end
 
     # fill it in
