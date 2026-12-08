@@ -602,6 +602,10 @@ function time_expand_firdiag(
         Xorg, onsets = Xorg[p, :], onsets[p]
     end
     adjusted_onsets = Int.(floor.(onsets .+ shift_onset(basisfunction)))
+    # two events on one sample would store the same matrix entry twice
+    allunique(adjusted_onsets) || error(
+        "two or more events of the same event type fall on the same sample (latencies are rounded down); this is not supported",
+    )
 
     @assert (minimum(onsets) + shift_onset(basisfunction) .- 1 + w) > 0
 
@@ -651,9 +655,7 @@ function time_expand_firdiag(
     )
     SparseArrays.sparse_check(n, colptr, I, V)
 
-    A = SparseMatrixCSC(m, n, colptr, I, V)
-    # events at the same latency store the same row twice in a column; `sparse` sums them
-    return allunique(adjusted_onsets) ? A : sparse(findnz(A)..., m, n)
+    return SparseMatrixCSC(m, n, colptr, I, V)
     #return reduce(hcat, Xdc_list)
 
 
