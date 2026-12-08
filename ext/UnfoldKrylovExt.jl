@@ -30,7 +30,7 @@ function solver_krylov(
     @assert !(multithreading && GPU) "currently no support for both GPU and multi-threading"
     minfo = Array{Any,1}(undef, size(data, 1))
 
-    ix = any(@. !ismissing(data); dims = 1)[1, :]
+    ix = vec(all(!ismissing, data; dims = 1))
     X_loop = disallowmissing(X[ix, :])
     data = disallowmissing(view(data, :, ix))
 
@@ -60,7 +60,7 @@ function solver_krylov(
     end
     finish!(p)
     if stderror
-        stderror = Unfold.calculate_stderror(X, data, beta)
+        stderror = Unfold.calculate_stderror(X[ix, :], Array(data), beta)
         modelfit = Unfold.LinearModelFit{T,2}(beta, ["krylov_lsmr", minfo], stderror)
     else
         modelfit = Unfold.LinearModelFit{T,2}(beta, ["krylov_lsmr", minfo])

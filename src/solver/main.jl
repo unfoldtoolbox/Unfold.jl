@@ -181,9 +181,9 @@ function calculate_stderror(
     beta::AbstractArray{T},
 ) where {T<:Union{Missing,<:Number}}
 
-    # remove missings
-    ix = any(.!ismissing.(data), dims = 1)[1, :]
-    if length(ix) != size(data, 2)
+    # remove timepoints with a missing in any channel
+    ix = vec(all(!ismissing, data, dims = 1))
+    if !all(ix)
         @warn(
             "Limitation: Missing data are calculated over all channels for standard error"
         )
