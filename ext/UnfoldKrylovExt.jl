@@ -49,16 +49,18 @@ function solver_krylov(
     Unfold.@maybe_threads multithreading for ch = 1:size(data, 1)
         @debug ch
         data_loop = view(data, ch, :)
+        # the solver workspace holds the solution, so threads can't share one
+        ws = multithreading ? Krylov.LsmrSolver(size(X_loop)..., Vector{Float64}) : lsmr_solver
         # use the previous channel as a starting point
         #ch == 1 || Krylov.warm_start!(lsmr_solver,beta[ch-1,:])#copyto!(view(beta, ch, :), view(beta, ch-1, :))
 
-        Krylov.solve!(lsmr_solver, X_loop, data_loop; history = history)
-        beta[ch, :] = Vector(lsmr_solver.x)
+        Krylov.solve!(ws, X_loop, data_loop; history = history)
+        beta[ch, :] = Vector(ws.x)
 
         #beta[ch,:],h = Krylov.lsmr(X_loop,data_loop,history=history)
 
 
-        minfo[ch] = deepcopy(lsmr_solver.stats)
+        minfo[ch] = deepcopy(ws.stats)
         next!(p)
     end
     finish!(p)
