@@ -63,7 +63,8 @@ prepare_XTX(Ĥ, data::AbstractArray, all::Tuple) = prepare_XTX(Ĥ, data, all..
 prepare_XTX(Ĥ, data::Adjoint, X::Tuple) = prepare_XTX(Ĥ, collect(data), X)
 function prepare_XTX(Ĥ, data::T1, X::T2) where {T1,T2}
     Xt = X'
-    R_xx = T1(Xt * X)
+    # dense, on the same device as the data (Matrix / CuMatrix) - also for 3D data
+    R_xx = typeof(similar(data, 0, 0))(Xt * X)
     R_xy = similar(data, size(X, 2))
     return Ĥ, data, (Xt, R_xx, R_xy)
 end

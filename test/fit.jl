@@ -437,3 +437,14 @@ end
     m2 = Unfold.solver_predefined(X, randn(rng, 2, 30); solver = :cg, show_progress = false)
     @test m2.info[3] isa Vector && length(m2.info[3]) == 2
 end
+
+@testset "X'X solvers on 3D (epoched) data" begin
+    rng = StableRNG(5)
+    X = hcat(ones(200), randn(rng, 200, 3))
+    data = randn(rng, 2, 5, 200)
+    ref = Unfold.solver_default(X, data; show_progress = false).estimate
+    for solver in (:qr, :pinv, :cholesky, :intern, :cg)
+        est = Unfold.solver_predefined(X, data; solver, show_progress = false).estimate
+        @test est ≈ ref atol = 1e-6
+    end
+end
