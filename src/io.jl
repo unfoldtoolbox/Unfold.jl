@@ -61,9 +61,7 @@ By default, the designmatrix is reconstructed. If it is not needed set `generate
 which improves time-efficiency.
 """
 function FileIO.load(file, ::Type{<:UnfoldModel}; generate_Xs = true)
-    f = jldopen(file, "r")
-    uf = f["uf"]
-    close(f)
+    uf = jldopen(f -> f["uf"], file, "r")
 
     form = formulas(designmatrix(uf))
     events = Unfold.events(designmatrix(uf))
