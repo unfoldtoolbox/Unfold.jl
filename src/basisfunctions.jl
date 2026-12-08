@@ -135,7 +135,7 @@ function firbasis(
     #end
     times = range(τ[1], stop = τ[2], step = 1 ./ sfreq)
 
-    shift_onset = Int64(floor(τ[1] * sfreq))
+    shift_onset = round(Int, τ[1] * sfreq) # τ is on the sample grid; floor would turn -7.000000000000001 into -8
 
     return FIRBasis(times, name, shift_onset, interpolate, scale_duration)
 
