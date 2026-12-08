@@ -157,3 +157,16 @@ end
     evts_dup = DataFrame(latency = [50, 120.2, 120.7], x = [1.0, 2.0, 3.0])
     @test_throws ErrorException designmatrix(UnfoldLinearModelContinuousTime, f, evts_dup, basis)
 end
+
+@testset "timeexpand_cols_generic with varying entries per event" begin
+    # duration-scaled FIR: the number of stored entries per column differs between events
+    basis = firbasis((-0.1, 0.2), 100; scale_duration = true)
+    bases = [Unfold.kernel(basis, [lat, dur]) for (lat, dur) in zip([10, 40, 90], [1, 4, 7])]
+    ncolsBasis, ncolsX = Unfold.width(basis), 3
+    # reference: the original loop
+    expected = Int[]
+    for Xcol = 1:ncolsX, b in bases, c = 1:ncolsBasis
+        append!(expected, fill(c + (Xcol - 1) * ncolsBasis, length(nzrange(b, c))))
+    end
+    @test Unfold.timeexpand_cols_generic(bases, ncolsBasis, ncolsX) == expected
+end
