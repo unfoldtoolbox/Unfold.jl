@@ -1,24 +1,30 @@
 name: Test on PRs
 
 on:
+  # PRs into main always run; PRs into other branches (e.g. stacked PRs) run with the `run-ci` label
   pull_request:
-    branches:
-      - main
     paths:
       - "src/**"
       - "test/**"
       - "ext/**"
       - "*.toml"
-    types: [opened, synchronize, reopened]
+      - ".github/workflows/TestOnPRs.yml"
+    types: [opened, synchronize, reopened, labeled]
 
 concurrency:
   # Skip intermediate builds: always.
   # Cancel intermediate builds: only if it is a pull request build.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # labeled runs get their own group, so adding an unrelated label doesn't cancel a running test
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 
 jobs:
   test:
+    # adding the label starts a run; other events run for main or labelled PRs
+    if: >-
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci')
+      || (github.event.action != 'labeled'
+      && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
     uses: ./.github/workflows/ReusableTest.yml
     with:
       os: ubuntu-latest
