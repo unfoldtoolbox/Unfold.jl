@@ -95,7 +95,8 @@ StatsModels.collect_matrix_terms(t::BychannelMatrixTerm) = t.term
 # value per row) and the inner MatrixTerm is evaluated by the plain StatsModels path -
 # interactions/kron included.
 
-StatsModels.modelcols(t::ChannelVaryingTerm, d::Tables.ColumnTable) = reshape(d[t.sym], :, 1)
+StatsModels.modelcols(t::ChannelVaryingTerm, d::Tables.ColumnTable) =
+    reshape(d[t.sym], :, 1)
 
 function StatsModels.modelcols(t::BychannelMatrixTerm, tbl)
     cols = Tables.columntable(tbl)

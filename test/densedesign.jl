@@ -43,8 +43,13 @@ end
         "A" => (f, firbasis(τ = (-1, 1), sfreq = 20)),
         "B" => (f, firbasis(τ = (0, 0.5), sfreq = 20)),
     ]
-    uf_s2 =
-        fit(UnfoldLinearModelContinuousTime, design, evts_local, data_r; eventcolumn = :type)
+    uf_s2 = fit(
+        UnfoldLinearModelContinuousTime,
+        design,
+        evts_local,
+        data_r;
+        eventcolumn = :type,
+    )
     uf_d2 = fit(
         UnfoldLinearModelContinuousTimeDenseDesign,
         design,
@@ -77,11 +82,13 @@ end
     eff_s = effects(d, uf_s)
     @test nrow(eff_d) == nrow(eff_s) && names(eff_d) == names(eff_s)
     @test eff_d[!, Not(:yhat)] == eff_s[!, Not(:yhat)]
-    @test all(map(
-        (a, b) -> isequal(a, b) || isapprox(a, b; rtol = 1e-5, atol = 1e-8),
-        eff_d.yhat,
-        eff_s.yhat,
-    ))
+    @test all(
+        map(
+            (a, b) -> isequal(a, b) || isapprox(a, b; rtol = 1e-5, atol = 1e-8),
+            eff_d.yhat,
+            eff_s.yhat,
+        ),
+    )
 
     # modelmatrix without timeexpansion (widened from the sparse concrete type)
     @test modelmatrix(uf_d, false) == modelmatrix(uf_s, false)
@@ -90,7 +97,8 @@ end
     @test Unfold.times(uf_d) == Unfold.times(uf_s)
 
     # manual pathway: construct + designmatrix! + fit! with default solver
-    uf_manual = UnfoldLinearModelContinuousTimeDenseDesign{Float64}([Any => (f, basisfunction)])
+    uf_manual =
+        UnfoldLinearModelContinuousTimeDenseDesign{Float64}([Any => (f, basisfunction)])
     designmatrix!(uf_manual, evts; eventcolumn = "type")
     fit!(uf_manual, data_r)
     @test modelmatrix(uf_manual) isa Matrix
@@ -115,7 +123,7 @@ end
     # the simulated condition effect (face > car) is recovered: with the default
     # EffectsCoding there is a single "condition: face" coefficient = face - mean(face,car)
     tbl = coeftable(m_d)
-    face = tbl[tbl.coefname.=="condition: face", :estimate]
+    face = tbl[tbl.coefname .== "condition: face", :estimate]
     @test maximum(face) > 0
 end
 

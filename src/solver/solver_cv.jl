@@ -34,8 +34,8 @@ function solver_cv(;
         fold_indices = []
 
         # bychannel designs are a Vector with one designmatrix per channel - subset each of them
-        subset = ix ->
-            X isa AbstractVector{<:AbstractMatrix} ? [x[ix, :] for x in X] : X[ix, :]
+        subset =
+            ix -> X isa AbstractVector{<:AbstractMatrix} ? [x[ix, :] for x in X] : X[ix, :]
 
         for (i, (train_idx, test_idx)) in enumerate(folds_iterator)
             # Split the data

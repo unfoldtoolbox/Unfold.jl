@@ -41,7 +41,7 @@
     )
     @test all(ismissing.(ep[1, :, 1]))
 
-    # event completely before data start  
+    # event completely before data start
     evt = DataFrame(:latency => [-50])
     ep, times = @test_logs (:warn, r"1 event.*completely out of bounds") Unfold.epoch(
         d,

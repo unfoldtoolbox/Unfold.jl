@@ -238,6 +238,9 @@ calculate_stderror(
     data::AbstractArray{<:Union{Missing,<:Number},3},
     beta,
 ) = cat(
-    [calculate_stderror(Xs[ch], data[ch:ch, :, :], beta[ch:ch, :, :]) for ch = axes(data, 1)]...;
+    [
+        calculate_stderror(Xs[ch], data[ch:ch, :, :], beta[ch:ch, :, :]) for
+        ch in axes(data, 1)
+    ]...;
     dims = 1,
 )

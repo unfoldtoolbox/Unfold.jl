@@ -1,9 +1,11 @@
 name: Benchmark a pull request
 
 on:
-  pull_request_target:
+  # not pull_request_target: GitHub blocks it by default on public repos, and it would run PR code with a write token
+  pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, labeled] # labeled: adding `run benchmark` starts a run
 
 permissions:
   pull-requests: write
@@ -11,7 +13,10 @@ permissions:
 jobs:
   generate_plots:
     runs-on: ubuntu-latest
-    if: contains(github.event.pull_request.labels.*.name, 'run benchmark')
+    # run when the label is added, and on later pushes while it is set (not when other labels are added)
+    if: >-
+      (github.event.action == 'labeled' && github.event.label.name == 'run benchmark')
+      || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run benchmark'))
 
     steps:
       - uses: actions/checkout@v7

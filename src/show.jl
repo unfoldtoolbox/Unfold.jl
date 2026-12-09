@@ -165,8 +165,8 @@ function Base.show(io::IO, d::AbstractDesignMatrix)
 
         sz_evts = isa(d.events, Vector) ? size.(d.events) : size(d.events)
         sz_modelmatrix =
-            (isa(d.modelmatrix, Vector) | isa(d.modelmatrix, Tuple)) ? size.(d.modelmatrix) :
-            size(d.modelmatrix)
+            (isa(d.modelmatrix, Vector) | isa(d.modelmatrix, Tuple)) ?
+            size.(d.modelmatrix) : size(d.modelmatrix)
 
         Term.tprintln(io, "")
         Term.tprintln(io, "- modelmatrix (time/trials x predictors): $sz_modelmatrix")

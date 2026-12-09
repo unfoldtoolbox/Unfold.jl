@@ -106,9 +106,11 @@ function designmatrix(
 
     # channel-varying predictors (bychannel) are not supported for time-expanded models,
     # as the per-channel values would have to be time-expanded as well
-    form.rhs isa BychannelMatrixTerm && basisfunction !== nothing && error(
-        "bychannel() predictors are not supported for time-expanded (deconvolution) models.",
-    )
+    form.rhs isa BychannelMatrixTerm &&
+        basisfunction !== nothing &&
+        error(
+            "bychannel() predictors are not supported for time-expanded (deconvolution) models.",
+        )
 
     form = apply_basisfunction(
         form,
