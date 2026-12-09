@@ -53,13 +53,16 @@ UnfoldLinearModelContinuousTimeDenseDesign{T}(d::Vector{<:Pair}) where {T} =
         DesignMatrixLinearModelContinuousTimeDense{T}(),
     )
 # matrix not a vector of matrix
-UnfoldLinearModelContinuousTimeDenseDesign{T}(d::Vector{<:Pair}, X::AbstractDesignMatrix) where {T} =
-    UnfoldLinearModelContinuousTimeDenseDesign{T}(d, [X])
+UnfoldLinearModelContinuousTimeDenseDesign{T}(
+    d::Vector{<:Pair},
+    X::AbstractDesignMatrix,
+) where {T} = UnfoldLinearModelContinuousTimeDenseDesign{T}(d, [X])
 # no modelfit
 UnfoldLinearModelContinuousTimeDenseDesign{T}(
     d::Vector{<:Pair},
     X::Vector{<:AbstractDesignMatrix{T}},
-) where {T} = UnfoldLinearModelContinuousTimeDenseDesign{T}(deepcopy(d), X, LinearModelFit{T,2}())
+) where {T} =
+    UnfoldLinearModelContinuousTimeDenseDesign{T}(deepcopy(d), X, LinearModelFit{T,2}())
 
 # all @traitfn machinery (check_data, coeftable, times, get_basis_names, residuals, predict,
 # effects) works for the dense model through this single impl
