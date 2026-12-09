@@ -72,13 +72,16 @@ function cv_kernel(
     test_results = [] # Only used if fit_test=true
     fold_indices = []
 
+    # bychannel designs are a Vector with one designmatrix per channel - subset each of them
+    subset = ix -> X isa AbstractVector{<:AbstractMatrix} ? [x[ix, :] for x in X] : X[ix, :]
+
     for (i, (train_idx, test_idx)) in enumerate(folds_iterator)
         # Split the data
-        res_train = inner_solver(X[train_idx, :], y[:, :, train_idx])
+        res_train = inner_solver(subset(train_idx), y[:, :, train_idx])
         push!(train_results, res_train)
 
         if fit_test
-            res_test = inner_solver(X[test_idx, :], y[:, :, test_idx])
+            res_test = inner_solver(subset(test_idx), y[:, :, test_idx])
             push!(test_results, res_test)
         end
         push!(fold_indices, (train = train_idx, test = test_idx))
@@ -132,8 +135,7 @@ function cv_kernel(
     n = size(y, 2)
     @assert size(X, 1) == n "solver_cv: design matrix ($(size(X, 1)) rows) and data ($(n) samples) have different lengths"
 
-    segments =
-        isnothing(breaks) ? cv_segments_autodetect(X) : cv_segments_manual(breaks, n)
+    segments = isnothing(breaks) ? cv_segments_autodetect(X) : cv_segments_manual(breaks, n)
     n_segments = length(segments)
 
     # (train_segments, test_segments) per fold

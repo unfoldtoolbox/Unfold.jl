@@ -56,6 +56,7 @@ end
 end
 @testset "customized eventfields" begin
     tbl2 = tbl = DataFrame([1 4]', [:onset])
+    basisfunction = firbasis(τ = (-3, 0), sfreq = 1, name = "testing")
 
     timeexpandterm_latency = Unfold.TimeExpandedTerm(FormulaTerm(Term, Term), basisfunction)
     timeexpandterm_onset = Unfold.TimeExpandedTerm(
@@ -140,4 +141,19 @@ end
     design = ["1" => (@formula(0 ~ spl(a, 4)), firbasis((0, 1), 1))]
     uf = UnfoldLinearModelContinuousTime(design)
     designmatrix(uf, tbl)
+end
+
+@testset "unsorted and duplicate latencies" begin
+    f = @formula 0 ~ 1 + x
+    basis = firbasis((-0.05, 0.1), 100)
+    evts = DataFrame(latency = [50, 200, 120], x = [1.0, 2.0, 3.0])
+    X_sorted = modelmatrix(designmatrix(UnfoldLinearModelContinuousTime, f, evts[[1, 3, 2], :], basis))
+    X_shuffled = modelmatrix(designmatrix(UnfoldLinearModelContinuousTime, f, evts, basis))
+    @test X_shuffled == X_sorted
+    @test size(X_shuffled, 1) == 200 + 10
+    @test sum(Matrix(X_shuffled)) == 3 * 16 + sum(evts.x) * 16
+
+    # two events on the same sample (120.2 and 120.7 are both rounded down to 120)
+    evts_dup = DataFrame(latency = [50, 120.2, 120.7], x = [1.0, 2.0, 3.0])
+    @test_throws ErrorException designmatrix(UnfoldLinearModelContinuousTime, f, evts_dup, basis)
 end

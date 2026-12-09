@@ -26,6 +26,8 @@ Base.:+(X1::Nothing, X2::AbstractDesignMatrix) = [X2]
 # helper to get the fixef of lmm but the normal matrix elsewhere
 
 modelmatrices(modelmatrix::AbstractMatrix) = modelmatrix
+# bychannel designs: one designmatrix per channel
+modelmatrices(modelmatrix::AbstractVector{<:AbstractMatrix}) = modelmatrix
 
 
 
@@ -102,6 +104,14 @@ function designmatrix(
     @debug "applying schema $unfoldmodeltype"
     form = unfold_apply_schema(unfoldmodeltype, f, schema(f, tbl_nomissing, contrasts))
 
+    # channel-varying predictors (bychannel) are not supported for time-expanded models,
+    # as the per-channel values would have to be time-expanded as well
+    form.rhs isa BychannelMatrixTerm &&
+        basisfunction !== nothing &&
+        error(
+            "bychannel() predictors are not supported for time-expanded (deconvolution) models.",
+        )
+
     form = apply_basisfunction(
         form,
         basisfunction,
@@ -135,7 +145,14 @@ wrapper to make apply_schema mixed models as extension possible
 
 Note: type is not necessary here, but for LMM it is for multiple dispatch reasons!
 """
-unfold_apply_schema(type, f, schema) = apply_schema(f, schema, UnfoldModel)
+function unfold_apply_schema(type, f, schema)
+    form = apply_schema(f, schema, UnfoldModel)
+    # formulas with bychannel() predictors get their rhs wrapped, so that `modelcols`
+    # returns one designmatrix per channel (`rhs isa BychannelMatrixTerm` doubles as the
+    # bychannel flag)
+    return isempty(_bychannel_cols(form.rhs)) ? form :
+           FormulaTerm(form.lhs, BychannelMatrixTerm(form.rhs))
+end
 
 
 # specify for abstract interface
@@ -311,45 +328,40 @@ extend_to_larger(modelmatrix::AbstractMatrix) = modelmatrix
 extend_to_larger(modelmatrix::Tuple) =
     (extend_to_larger(modelmatrix[1]), modelmatrix[2:end]...)
 
-# UnfoldLinearModel - they have to be equal already
-extend_to_larger(modelmatrix::Vector{<:AbstractMatrix}) = modelmatrix
+# UnfoldLinearModel - they have to be equal already (bychannel: one per-channel designmatrix-Vector per event)
+extend_to_larger(modelmatrix::Vector) = modelmatrix
 
-#UnfoldLinearModelContinuousTime
+# UnfoldLinearModelContinuousTime (sparse) & dense designs: pairwise-reduce to equal row counts
 extend_to_larger(modelmatrix::Vector{<:SparseMatrixCSC}) = extend_to_larger(modelmatrix...)
-extend_to_larger(modelmatrix1::SparseMatrixCSC, modelmatrix2::SparseMatrixCSC, args...) =
+extend_to_larger(modelmatrix1::AbstractMatrix, modelmatrix2::AbstractMatrix, args...) =
     extend_to_larger(extend_to_larger(modelmatrix1, modelmatrix2), args...)
 
-function extend_to_larger(modelmatrix1::SparseMatrixCSC, modelmatrix2::SparseMatrixCSC)
+# pad the shorter matrix with zero rows (sparse: reuse the stored structure, no copy)
+padzeros(m::SparseMatrixCSC, n) = SparseMatrixCSC(n, m.n, m.colptr, m.rowval, m.nzval)
+padzeros(m::AbstractMatrix, n) = vcat(m, zeros(eltype(m), n - size(m, 1), size(m, 2)))
+
+function extend_to_larger(modelmatrix1::AbstractMatrix, modelmatrix2::AbstractMatrix)
     sX1 = size(modelmatrix1, 1)
     sX2 = size(modelmatrix2, 1)
 
-    # append 0 to the shorter designmat
+    # append 0-rows to the shorter designmat
     if sX1 < sX2
-        modelmatrix1 = SparseMatrixCSC(
-            sX2,
-            modelmatrix1.n,
-            modelmatrix1.colptr,
-            modelmatrix1.rowval,
-            modelmatrix1.nzval,
-        )
+        modelmatrix1 = padzeros(modelmatrix1, sX2)
     elseif sX2 < sX1
-        modelmatrix2 = SparseMatrixCSC(
-            sX1,
-            modelmatrix2.n,
-            modelmatrix2.colptr,
-            modelmatrix2.rowval,
-            modelmatrix2.nzval,
-        )
+        modelmatrix2 = padzeros(modelmatrix2, sX1)
     end
     return hcat(modelmatrix1, modelmatrix2)
 end
 
 
 """
-    StatsModels.modelmatrix(uf::UnfoldLinearModelContinuousTime, basisfunction = true)
-Setting the optional second args to false, will return the modelmatrix without the timeexpansion / basisfunction applied.
+    StatsModels.modelmatrix(uf::UnfoldModel, basisfunction)
+Defined for ContinuousTime models only. Setting the second args to false, will return the modelmatrix without the timeexpansion / basisfunction applied; calling with one argument (or true) returns the time-expanded one.
 """
-function StatsModels.modelmatrix(uf::UnfoldLinearModelContinuousTime, basisfunction = true)
+@traitfn function StatsModels.modelmatrix(
+    uf::T,
+    basisfunction,
+) where {T<:UnfoldModel;ContinuousTimeTrait{T}}
     if basisfunction
         return modelmatrix(designmatrix(uf))
         #return hcat(modelmatrix(designmatrix(uf))...)
@@ -440,55 +452,6 @@ function StatsModels.modelcols(term::TimeExpandedTerm, tbl)
     time_expand(X, term, tbl)
 end
 
-
-# helper function to get the ranges from where to where the basisfunction is added
-function get_timeexpanded_time_range(onset, basisfunction)
-    npos = sum(times(basisfunction) .>= 0)
-    nneg = sum(times(basisfunction) .< 0)
-
-    #basis = kernel(basisfunction)(onset)
-
-    fromRowIx = floor(onset) - nneg
-    toRowIx = floor(onset) + npos
-
-    range(fromRowIx, stop = toRowIx)
-end
-
-
-function timeexpand_cols_allsamecols(bases, ncolsBasis::Int, ncolsX)
-    repeatEach = length(nzrange(bases[1], 1))
-    cols_r = UnitRange{Int64}[
-        ((1:ncolsBasis) .+ ix * ncolsBasis) for ix in (0:(ncolsX-1)) for b = 1:length(bases)
-    ]
-
-    cols = reduce(vcat, cols_r)
-
-    cols = repeat(cols, inner = repeatEach)
-    return cols
-end
-
-"""
-$(SIGNATURES)
-
-
-calculates in which rows the individual event-basisfunctions should go in Xdc
-
-see also timeexpand_rows timeexpand_vals
-"""
-function timeexpand_cols(basisfunction, bases, ncolsBasis, ncolsX)
-    # we can generate the columns much faster, if all bases output the same number of columns
-    fastpath = time_expand_allBasesSameCols(basisfunction, bases, ncolsBasis)
-    #fastpath = false
-
-    @debug "fastpath" fastpath
-    fastpath = false
-    #    @debug isa(basisfunction.scale_duration, Bool)
-    if fastpath
-        return timeexpand_cols_allsamecols(bases, ncolsBasis, ncolsX)
-    else
-        return timeexpand_cols_generic(bases, ncolsBasis, ncolsX)
-    end
-end
 
 function timeexpand_cols_generic(bases, ncolsBasis, ncolsX)
     # it could happen, e.g. for bases that are duration modulated, that each event has different amount of columns
@@ -586,7 +549,16 @@ function time_expand_firdiag(
     #    @debug "Xorg eltype" T
     @assert width(basisfunction) == height(basisfunction)
     w = width(basisfunction)
+    # the CSC buffers below need the rows of each column in ascending order
+    if !issorted(onsets)
+        p = sortperm(onsets)
+        Xorg, onsets = Xorg[p, :], onsets[p]
+    end
     adjusted_onsets = Int.(floor.(onsets .+ shift_onset(basisfunction)))
+    # two events on one sample would store the same matrix entry twice
+    allunique(adjusted_onsets) || error(
+        "two or more events of the same event type fall on the same sample (latencies are rounded down); this is not supported",
+    )
 
     @assert (minimum(onsets) + shift_onset(basisfunction) .- 1 + w) > 0
 
@@ -626,21 +598,15 @@ function time_expand_firdiag(
 
 
 
-    m = adjusted_onsets[end, 1] + w - 1
+    m = adjusted_onsets[end] + w - 1
     n = w * size(Xorg, 2)
 
     SparseArrays._goodbuffers(Int(m), Int(n), colptr, I, V) || throw(
         ArgumentError(
-            "Invalid buffers for SparseMatrixCSC construction n=$n, colptr=$(summary(colptr)), rowval=$(summary(rowval)), nzval=$(summary(nzval))",
+            "Invalid buffers for SparseMatrixCSC construction n=$n, colptr=$(summary(colptr)), rowval=$(summary(I)), nzval=$(summary(V))",
         ),
     )
-
-    Ti = promote_type(eltype(colptr), eltype(I))
-    SparseArrays.sparse_check_Ti(m, n, Ti)
     SparseArrays.sparse_check(n, colptr, I, V)
-    # silently shorten rowval and nzval to usable index positions.
-    maxlen = abs(widemul(m, n))
-    isbitstype(Ti) && (maxlen = min(maxlen, typemax(Ti) - 1))
 
     return SparseMatrixCSC(m, n, colptr, I, V)
     #return reduce(hcat, Xdc_list)
@@ -699,74 +665,6 @@ end
 
 
 
-function spdiagm_diag_colwise(diagsz, onsets, values::AbstractVector{T}) where {T}
-
-    ncoeffs = diagsz * length(onsets)
-    I = Vector{Int}(undef, ncoeffs)
-    #J = Vector{Int}(undef, ncoeffs)
-    colptr = 1:length(onsets):(ncoeffs+1) |> collect
-    V = Vector{T}(undef, ncoeffs)
-    r = 1
-    for c = 1:diagsz
-        for (i, o) in enumerate(onsets)
-            v = values[i]
-
-
-            I[r] = o + c
-            #J[r] = c
-
-            V[r] = v
-            r = r + 1
-        end
-    end
-    return (onsets[end] + diagsz, diagsz, colptr, I, V)
-end
-
-"""
-Speed improved version of spdiagm, takes a single float value instead of a vector, like a version of spdiagm that takes in a UniformScaling
-
-
-e.g.
-> sz = 5
-> ix = [1,3,10]
-> spdiagm_diag(sz,(.-ix.=>1)...)
-"""
-function spdiagm_diag(diagsz, kv::Pair{<:Integer,T}...) where {T}
-
-    ncoeffs = diagsz * length(kv)
-    I = Vector{Int}(undef, ncoeffs)
-    J = Vector{Int}(undef, ncoeffs)
-    V = Vector{T}(undef, ncoeffs)
-    i = 0
-    m = 0
-    n = 0
-    for p in kv
-        k = p.first # e.g. -1
-        v = p.second # e.g. [1,2,3,4,5]
-        if k < 0
-            row = -k
-            col = 0
-        elseif k > 0
-            row = 0
-            col = k
-        else
-            row = 0
-            col = 0
-        end
-
-        r = (1+i):(diagsz+i)
-        I[r], J[r] = ((row+1):(row+diagsz), (col+1):(col+diagsz))
-        #copyto!(view(V, r), v)
-        view(V, r) .= v
-
-        m = max(m, row + diagsz)
-        n = max(n, col + diagsz)
-        i += diagsz
-    end
-    return I, J, V, m, n
-end
-
-
 function time_expand(Xorg::AbstractArray, basisfunction::BasisFunction, onsets)
     bases = kernel.(Ref(basisfunction), eachrow(onsets))
     return time_expand(Xorg, basisfunction, onsets, bases)
@@ -780,7 +678,7 @@ function time_expand(Xorg, basisfunction::BasisFunction, onsets, bases)
 
     rows = timeexpand_rows(onsets, bases, shift_onset(basisfunction), ncolsX)
     @debug "cols" size(bases) ncolsBasis ncolsX
-    cols = timeexpand_cols(basisfunction, bases, ncolsBasis, ncolsX)
+    cols = timeexpand_cols_generic(bases, ncolsBasis, ncolsX)
 
     @debug "sizes" size(X) size(rows) size(cols) ncolsX size(bases) ncolsBasis
     vals = timeexpand_vals(bases, X, size(rows), ncolsX)
@@ -798,22 +696,6 @@ function time_expand(Xorg, basisfunction::BasisFunction, onsets, bases)
     dropzeros!(A)
 
     return A
-end
-
-"""
-Helper function to decide whether all bases have the same number of columns per event
-"""
-time_expand_allBasesSameCols(b::FIRBasis, bases, ncolBasis) =
-    isa(b.scale_duration, Bool) ? true : false  # FIRBasis is always fast if scale_duration = false
-function time_expand_allBasesSameCols(basisfunction, bases, ncolsBasis)
-    @debug "time_expand_allBasesSameCols generic reached"
-    fastpath = true
-    for b in eachindex(bases)
-        if length(unique(length.(nzrange.(Ref(bases[b]), 1:ncolsBasis)))) != 1
-            return false
-        end
-    end
-    return true
 end
 
 """

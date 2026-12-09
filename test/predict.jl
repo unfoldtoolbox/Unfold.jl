@@ -307,3 +307,33 @@ end
     @test length(_r2_no_skip_miss) == 1
 
 end
+
+@testset "predict epoch_to at the data edges" begin
+    f = @formula 0 ~ 1
+    evts = DataFrame(latency = [5, 60], event = ["a", "a"])
+    m = fit(
+        UnfoldModel,
+        ["a" => (f, firbasis((-0.1, 0.1), 100))],
+        evts,
+        randn(StableRNG(1), 1, 100);
+        show_progress = false,
+    )
+    # event 1 starts before the data; the designmatrix ends at sample 70 = last sample of event 2
+    p = predict(m; overlap = true, epoch_to = "a", epoch_timewindow = (-10, 10))
+    @test all(ismissing, p[1, 1:6, 1])
+    @test !any(ismissing, p[1, 7:end, 1])
+    @test !any(ismissing, p[1, :, 2])
+
+    # fully inside the data: no `missing` in the eltype
+    p_in = predict(m; overlap = true, epoch_to = "a", epoch_timewindow = (-2, 2))
+    @test eltype(p_in) == Float64
+end
+
+@testset "mass-univariate residuals of unmodelled trials" begin
+    f = @formula 0 ~ 1
+    evts = DataFrame(event = ["a", "b", "a", "b"])
+    data = randn(StableRNG(1), 1, 3, 4)
+    m = fit(UnfoldModel, ["a" => (f, 0:0.1:0.2)], evts, data; show_progress = false)
+    res = Unfold.residuals(m, data)
+    @test res[:, :, [2, 4]] == data[:, :, [2, 4]]
+end

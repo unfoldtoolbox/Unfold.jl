@@ -13,7 +13,6 @@ using Unfold
 using UnfoldSim
 using UnfoldMakie,CairoMakie
 using DataFrames
-using DisplayAs # hide
 
 data, evts = UnfoldSim.predef_eeg()
 nothing # hide
@@ -54,14 +53,11 @@ The formula and basisfunction is not enough on their own. We also need to specif
 
 ```@example Main
 bf_vec = [Any=>(f,basisfunction)]
-bf_vec|> DisplayAs.withcontext(:is_pluto=>true) # hide
+bf_vec # hide
 ```
 
 !!! note
-      The `Any` means to use all rows in `evts`. In case you have multiple events, you'd want to specify multiple basisfunctions e.g.
-      ```
-      bfDict = ["stimulus"=>(f1,basisfunction1), "response"=>(f2,basisfunction2)]
-      ```
+      The `Any` means to use all rows in `evts`. In case you have multiple events, you'd want to specify multiple basisfunctions e.g. `bfDict = ["stimulus"=>(f1,basisfunction1), "response"=>(f2,basisfunction2)]`.
       You likely have to specify a further argument to `fit`: `eventcolumn="type"` with `type` being the column in `evts` that codes for the event (stimulus / response in this case)
 
 Now we are ready to fit a `UnfoldLinearModel`. Note that instead of `times` as in the mass-univariate case, we have to provide the `BasisFunction` type now.

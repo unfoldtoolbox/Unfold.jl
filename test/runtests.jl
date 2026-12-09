@@ -11,12 +11,20 @@ include("setup.jl")
     include("basisfunctions.jl")
 end
 
+@testset "ChannelVarying" begin
+    include("channelterm.jl")
+end
+
 @testset "Fitting" begin
     include("fit.jl")
 end
 
 @testset "Designmatrix" begin
     include("designmatrix.jl")
+end
+
+@testset "DenseDesign" begin
+    include("densedesign.jl")
 end
 
 @testset "Splines" begin

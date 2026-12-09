@@ -20,7 +20,6 @@ using TimerOutputs # debugging fitting times etc. not strictly needed
 using StatsModels
 using ProgressMeter
 using DocStringExtensions # for Docu
-using MLBase # for crossVal
 
 import Term # prettiert output
 using OrderedCollections # for Base.Show
@@ -59,7 +58,9 @@ using MLUtils # for solver_cv
 include("typedefinitions.jl")
 include("basisfunctions.jl")
 include("timeexpandedterm.jl")
+include("channelterm.jl")
 include("designmatrix.jl")
+include("denseDesign.jl")
 include("fit.jl")
 include("utilities.jl")
 include("eventhandling.jl")
@@ -87,7 +88,8 @@ export AbstractDesignMatrix, AbstractModelFit, UnfoldModel
 export UnfoldLinearModel,
     UnfoldLinearMixedModel,
     UnfoldLinearMixedModelContinuousTime,
-    UnfoldLinearModelContinuousTime
+    UnfoldLinearModelContinuousTime,
+    UnfoldLinearModelContinuousTimeDenseDesign
 export FIRBasis, HRFBasis, SplineBasis
 export modelmatrix, modelmatrices
 export formulas, design, designmatrix, coef
@@ -97,67 +99,45 @@ export predict, residuals
 
 export copy_eventinfo, copy_eventinfo!
 export solver_cv, LinearModelFitCV, fold_assignment
+export bychannel
 
 export detectbad_peak_to_peak
 
-if !isdefined(Base, :get_extension)
-    ## Extension Compatabality with julia  pre 1.9
-    include("../ext/UnfoldRobustModelsExt.jl")
-    solver_robust = UnfoldRobustModelsExt.solver_robust
+# we need dummy functions, in case the extension was not activated to warn the user if they try to use a functionality that is not yet defined
+checkFun(sym) = Base.get_extension(@__MODULE__(), sym)
+function solver_robust(args...; kwargs...)
+    ext = checkFun(:UnfoldRobustModelsExt)
+    msg = "RobustModels not loaded. Please use ]add RobustModels, using RobustModels to install it prior to using"
+    isnothing(ext) ? throw(msg) : ext.solver_robust(args...; kwargs...)
+end
 
-
-    spl() = error("dummy / undefined")
-    circspl() = error("dummy / undefined")
-
-    include("../ext/UnfoldBSplineKitExt/UnfoldBSplineKitExt.jl")
-    splinebasis = UnfoldBSplineKitExt.splinebasis
-    # need this definition unfortunatly
-    #circspl = UnfoldBSplineKitExt.circspl
-    #spl = UnfoldBSplineKitExt.spl
-
-    include("../ext/UnfoldKrylovExt.jl")
-    solver_krylov = UnfoldKrylovExt.solver_krylov
-else
-    # Jl 1.9+: we need dummy functions, in case the extension was not activated to warn the user if they try to use a functionality that is not yet defined
-    checkFun(sym) = Base.get_extension(@__MODULE__(), sym)
-    function solver_robust(args...; kwargs...)
-        ext = checkFun(:UnfoldRobustModelsExt)
-        msg = "RobustModels not loaded. Please use ]add RobustModels, using RobustModels to install it prior to using"
-        isnothing(ext) ? throw(msg) : ext.solver_robust(args...; kwargs...)
-    end
-
-    function splinebasis(args...; kwargs...)
-        ext = checkFun(:UnfoldBSplineKitExt)
-        msg = "BSplineKit not loaded. Please use `]add BSplineKit, using BSplineKit` to install/load it, if you want to use splines"
-        isnothing(ext) ? throw(msg) : ext.splinebasis(args...; kwargs...)
-    end
-
-
-
-
-
-    function spl(args...; kwargs...)
-        ext = checkFun(:UnfoldBSplineKitExt)
-        msg = "BSplineKit not loaded. Please use `]add BSplineKit, using BSplineKit` to install/load it, if you want to use splines"
-        isnothing(ext) ? throw(msg) : ext.spl(args...; kwargs...)
-    end
-    function circspl(args...; kwargs...)
-        ext = checkFun(:UnfoldBSplineKitExt)
-        msg = "BSplineKit not loaded. Please use `]add BSplineKit, using BSplineKit` to install/load it, if you want to use splines"
-        isnothing(ext) ? throw(msg) : ext.circspl(args...; kwargs...)
-    end
-
-
-    function solver_krylov(args...; kwargs...)
-        ext = checkFun(:UnfoldKrylovExt)
-        msg = "Krylov or CUDA not loaded. Please use `]add Krylov,CUDA, using Krylov,CUDA` to install/load it, if you want to use GPU-fitting"
-        isnothing(ext) ? throw(msg) : ext.solver_krylov(args...; kwargs...)
-    end
-
+function splinebasis(args...; kwargs...)
+    ext = checkFun(:UnfoldBSplineKitExt)
+    msg = "BSplineKit not loaded. Please use `]add BSplineKit, using BSplineKit` to install/load it, if you want to use splines"
+    isnothing(ext) ? throw(msg) : ext.splinebasis(args...; kwargs...)
 end
 
 
 
+
+
+function spl(args...; kwargs...)
+    ext = checkFun(:UnfoldBSplineKitExt)
+    msg = "BSplineKit not loaded. Please use `]add BSplineKit, using BSplineKit` to install/load it, if you want to use splines"
+    isnothing(ext) ? throw(msg) : ext.spl(args...; kwargs...)
+end
+function circspl(args...; kwargs...)
+    ext = checkFun(:UnfoldBSplineKitExt)
+    msg = "BSplineKit not loaded. Please use `]add BSplineKit, using BSplineKit` to install/load it, if you want to use splines"
+    isnothing(ext) ? throw(msg) : ext.circspl(args...; kwargs...)
+end
+
+
+function solver_krylov(args...; kwargs...)
+    ext = checkFun(:UnfoldKrylovExt)
+    msg = "Krylov or CUDA not loaded. Please use `]add Krylov,CUDA, using Krylov,CUDA` to install/load it, if you want to use GPU-fitting"
+    isnothing(ext) ? throw(msg) : ext.solver_krylov(args...; kwargs...)
+end
 
 export spl, circspl
 

@@ -41,7 +41,7 @@
     )
     @test all(ismissing.(ep[1, :, 1]))
 
-    # event completely before data start  
+    # event completely before data start
     evt = DataFrame(:latency => [-50])
     ep, times = @test_logs (:warn, r"1 event.*completely out of bounds") Unfold.epoch(
         d,
@@ -289,4 +289,34 @@ end
         @test count(mask[2, :]) == 0
     end
 
+end
+
+@testset "copy_eventinfo" begin
+    evts = DataFrame(
+        event = ["R", "S", "R", "S", "R"],
+        latency = [5, 10, 14, 30, 33],
+        rt = [0, 0, 4, 0, 3],
+    )
+    # default search_fun (:closest)
+    e = copy_eventinfo(evts, "R" => "S", "rt" => "rt_closest")
+    @test e.rt_closest[[2, 4]] == [4, 3]
+
+    # the first response has no stimulus before it: skipped, not copied to the first stimulus
+    e = @test_logs (:warn, r"1 source event") copy_eventinfo(
+        evts,
+        "R" => "S",
+        "rt" => "rt_back";
+        search_fun = :backward,
+    )
+    @test e.rt_back[[2, 4]] == [4, 3]
+    @test all(ismissing, e.rt_back[[1, 3, 5]])
+end
+
+@testset "detectbad_peak_to_peak checks the tail" begin
+    # w = 20, step = 5: windows start at 1, 6, ..., 76; the last 4 samples were never checked
+    sig = zeros(99)
+    sig[99] = 1000
+    mask = detectbad_peak_to_peak(sig; sfreq = 100, window = 0.2, stepsize = 0.05)
+    @test mask[99]
+    @test count(mask) == 20 # only the extra last window 80:99
 end

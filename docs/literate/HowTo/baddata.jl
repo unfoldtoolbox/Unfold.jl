@@ -30,14 +30,15 @@ f
 # Clearly this data is bad and we should rather remove it!
 # We can detect the bad data using `detectbad_peak_to_peak`
 
-mask = detectbad_peak_to_peak(data; threshold = 45, sfreq = 100, window = 0.2, stepsize = 0.02)
+mask =
+    detectbad_peak_to_peak(data; threshold = 45, sfreq = 100, window = 0.2, stepsize = 0.02)
 
 
 # n of missed negatives:
 length(setdiff(ix, findall(mask)))
 
 # n of false positives:
-length(findall(mask), ix)
+length(setdiff(findall(mask), ix))
 
 # We can use Julias `missing` data-type to indicate those portions.
 using Missings

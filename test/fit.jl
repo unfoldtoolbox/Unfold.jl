@@ -57,6 +57,17 @@ end
     c2 = coeftable(uf_2events)
     @test c2[c2.eventname .== "A", :] == c
 
+    # Symbol event names
+    evts_local.type_sym = Symbol.(evts_local.type)
+    uf_sym = fit(
+        UnfoldModel,
+        [:A => (f, times), :B => (@formula(0 ~ 1), times)],
+        evts_local,
+        data_e;
+        eventcolumn = "type_sym",
+    )
+    @test coeftable(uf_sym).eventname == Symbol.(c2.eventname)
+
     e_uf = effects(Dict(:condtionA => [0, 1]), uf)
     e_uf2 = effects(Dict(:condtionA => [0, 1]), uf_2events)
 
@@ -368,4 +379,72 @@ end
     end
 
 
+end
+
+@testset "multithreaded solvers match single-threaded" begin
+    # the X'X solvers used to share one X'y buffer between threads
+    Threads.nthreads() > 1 || @info "run tests with `julia -t 4` to exercise this testset"
+    rng = StableRNG(1)
+    X = randn(rng, 2000, 30)
+    data = randn(rng, 32, 2000)
+    for solver in (:qr, :pinv, :cholesky, :intern, :cg)
+        ref = Unfold.solver_predefined(X, data; solver, show_progress = false).estimate
+        mt = Unfold.solver_predefined(
+            X,
+            data;
+            solver,
+            multithreading = true,
+            show_progress = false,
+        ).estimate
+        @test mt ≈ ref atol = 1e-6 # :cg is iterative and warm-started single-threaded; the race gave errors ~0.1
+    end
+end
+
+@testset "standard errors use n - p degrees of freedom" begin
+    rng = StableRNG(2)
+    n, p = 20, 5
+    X = hcat(ones(n), randn(rng, n, p - 1))
+    y = randn(rng, 1, 1, n)
+    b = X \ y[1, 1, :]
+    se_ols = sqrt.(diag(inv(X' * X)) .* sum(abs2, y[1, 1, :] .- X * b) ./ (n - p))
+    se = Unfold.solver_default(X, y; stderror = true, show_progress = false).standarderror
+    @test vec(se) ≈ se_ols
+
+    # 2D (continuous-time) path
+    y2 = randn(rng, 1, n)
+    b2 = X \ y2[1, :]
+    se2_ols = sqrt.(diag(inv(X' * X)) .* sum(abs2, y2[1, :] .- X * b2) ./ (n - p))
+    se2 = Unfold.solver_default(X, y2; stderror = true, show_progress = false).standarderror
+    @test vec(se2) ≈ se2_ols
+end
+
+@testset "standard errors with a missing sample in one channel" begin
+    rng = StableRNG(3)
+    X = hcat(ones(200), randn(rng, 200))
+    data = Array{Union{Missing,Float64}}(randn(rng, 2, 200))
+    data[1, 10] = missing
+    m = Unfold.solver_default(X, data; stderror = true, show_progress = false)
+    @test size(m.standarderror) == (2, 2)
+    @test !any(ismissing, m.standarderror)
+end
+
+@testset "solver history per channel and timepoint" begin
+    rng = StableRNG(4)
+    X = randn(rng, 30, 2)
+    m3 = Unfold.solver_default(X, randn(rng, 2, 4, 30); show_progress = false)
+    @test size(m3.info[3]) == (2, 4)
+    @test all(isassigned.(Ref(m3.info[3]), eachindex(m3.info[3])))
+    m2 = Unfold.solver_predefined(X, randn(rng, 2, 30); solver = :cg, show_progress = false)
+    @test m2.info[3] isa Vector && length(m2.info[3]) == 2
+end
+
+@testset "X'X solvers on 3D (epoched) data" begin
+    rng = StableRNG(5)
+    X = hcat(ones(200), randn(rng, 200, 3))
+    data = randn(rng, 2, 5, 200)
+    ref = Unfold.solver_default(X, data; show_progress = false).estimate
+    for solver in (:qr, :pinv, :cholesky, :intern, :cg)
+        est = Unfold.solver_predefined(X, data; solver, show_progress = false).estimate
+        @test est ≈ ref atol = 1e-6
+    end
 end

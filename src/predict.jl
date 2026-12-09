@@ -37,21 +37,17 @@ function predict(
     onsets::Vector,
     timewindow::NTuple{2,Int},
 ) where {Tcoef,TX}
-    # Create an empty array for the residuals
     # Note there is a +1 because start and stop indices are both included in the interval
-    yhat = Array{Union{TX,Tcoef}}(
-        undef,
-        size(coefs, 1),
-        timewindow[2] - timewindow[1] + 1,
-        length(onsets),
-    )
+    dims = (size(coefs, 1), timewindow[2] - timewindow[1] + 1, length(onsets))
+    # samples outside of the designmatrix have no prediction: only then we need `missing`
+    outside = any(o -> o + timewindow[1] < 1 || o + timewindow[2] > size(X, 1), onsets)
+    yhat = outside ? missings(Union{TX,Tcoef}, dims) : Array{Union{TX,Tcoef}}(undef, dims)
     for event in eachindex(onsets)
 
         event_range_temp = (onsets[event]+timewindow[1]):(onsets[event]+timewindow[2])
 
         # Clip indices that are outside of the design matrix (i.e. before the start or after the end)
-        #indices_inside_data = 0 .< event_range_temp .< size(data, 2)
-        indices_inside_data = 0 .< event_range_temp .< size(X, 1)
+        indices_inside_data = 0 .< event_range_temp .<= size(X, 1)
         event_range = event_range_temp[indices_inside_data]
 
         # Calculate residuals
@@ -80,7 +76,7 @@ function _residuals(
 
         # Clip indices that are outside of the design matrix (i.e. before the start or after the end)
 
-        indices_inside_data = 0 .< event_range_temp .< size(y, 2)
+        indices_inside_data = 0 .< event_range_temp .<= size(y, 2)
         event_range = event_range_temp[indices_inside_data]
 
 
@@ -117,7 +113,8 @@ end
 
     parent_ix = [p[1] for p in parentindices.(Unfold.events(uf))]
     # run residuals for each subset of pred + subset of data
-    res_combined = similar(checked_data)
+    # trials that belong to no modelled event have no prediction: their residual is the data
+    res_combined = copy(checked_data)
 
     for i in range(1, length(parent_ix))
         res_combined[:, :, parent_ix[i]] .=
@@ -220,6 +217,12 @@ function predict(
 
     @assert !(!isempty(keep_basis) & !isempty(exclude_basis)) "choose either to keep events, or to exclude, but not both"
 
+    # channel-varying predictors (bychannel) need per-channel designmatrices, which the
+    # regular (shared designmatrix) prediction cannot represent. Typified formulas
+    # (e.g. from `effects`) do not contain raw bychannel terms and pass through.
+    any(ff -> ff.rhs isa BychannelMatrixTerm, f) && error(
+        "predict() is not implemented for models with bychannel() predictors, as each channel has its own designmatrix. Write an issue if you need this functionality.",
+    )
 
     coefs = coef(uf)
 
@@ -587,9 +590,6 @@ function StatsAPI.r2(
     return dropdims(1 .- res_var ./ null_var, dims = maxdim)
 end
 
-_var(d::AbstractVector) = var(d) # cont-time only
-_var(d::AbstractMatrix) = var(d, dims = 2)[:, 1] # ch x conttime, or time x epoch
-_var(d::AbstractArray) = var(d, dims = 3)[:, :, 1] # ch x time x epoch
 
 """
 Returns the rows in the designmatrix X that have only 0's. A useful heuristic to find out which parts of the data were actually modelled

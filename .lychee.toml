@@ -4,7 +4,10 @@ exclude = [
   "^https://github.com/.*/releases/tag/v.*$",
   "^https://doi.org/FIXME$",
   "^https://unfoldtoolbox.github.io/Unfold.jl/stable$",
-  "zenodo.org/badge/DOI/FIXME$"
+  "zenodo.org/badge/DOI/FIXME$",
+  # valid DOI of the Unfold paper, but peerj.com answers 403 to non-browser clients
+  "^https://doi.org/10.7717/peerj",
+  "^https://peerj.com/"
 ]
 
 exclude_path = [

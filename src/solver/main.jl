@@ -24,7 +24,7 @@ end
 """
     $(SIGNATURES)
 
-helper function that returns solver with appropriate prepare-pipelines and fitting solver-functions. X is a (typically sparse) designmatrix, y is a 2D or 3D array.
+helper function that returns solver with appropriate prepare-pipelines and fitting solver-functions. `X` is a (typically sparse) designmatrix - or, for bychannel designs, a `Vector` with one designmatrix per channel - and `y` is a 2D or 3D array.
 
 `solver` : one of `:cg`, `:pinv`, `:intern`, `:qr`, `:cholesky`, `:lsmr` (default)
 
@@ -38,7 +38,7 @@ Testing this empirically is somewhat complicated, as depending on your sparsity 
 All solvers except :lsmr support GPU calculations. For lsmr on the GPU try `solver_krylov` instead
 
 """
-function solver_predefined(X, y_in::AbstractMatrix; solver = :lsmr, kwargs...)
+function solver_predefined(X, y_in; solver = :lsmr, kwargs...)
     prepare_fun = if solver ∈ [:cg, :intern]
         (x, y) -> prepare(x, y) |> prepare_XTX
     elseif solver == :pinv
@@ -75,7 +75,7 @@ end
     $(SIGNATURES)
 general purpose solver function. Calls  `prepare_fun` and iterates over the first dimension of `data`, repeatedly calling the `solver_fun`.
 
-- Output of the `solver_fun!` is saved as solver_history
+- Output of the `solver_fun!` is saved as solver_history (channel x time for 3D data)
 - Solutions of channels are initialized from previous channels (starting from ch>=2)
 
 ## Keyword Arguments
@@ -102,37 +102,40 @@ function solver_main(
     stderror = false,
 ) where {T,N}
     to = TimerOutput()
-    solver_history = Array{Any}(undef, size(data, 1))
-
-
-
     @timeit to "prepare" Ĥ, dataP, prepared = prepare_fun(X, data)
     # dataP are permuted data, with repetition x channel [x time]
+    solver_history = Array{Any}(undef, size(dataP, 2), size(dataP, 3)) # channel x time
 
 
     p = Progress(size(dataP, 2) * size(dataP, 3); enabled = show_progress)
 
     @debug "solver types" typeof(Ĥ) typeof(dataP) typeof(prepared[1]) typeof(data) typeof(X)
     # we have to put the solve-timer outside, because it clashes with multithreading
-    @timeit to "solve" Unfold.@maybe_threads multithreading for ch = 1:size(dataP, 2)
-        # init solver with previous fit
-        ch == 1 || multithreading || copyto!(view(Ĥ, ch, :, :), view(Ĥ, ch - 1, :, :))
+    @timeit to "solve" _foreach_chunk(size(dataP, 2), multithreading) do chs
+        # each thread gets its own copy of the scratch buffers (e.g. X'y), single-threaded we work in place
+        prep = multithreading ? _scratch_copy(prepared) : prepared
+        for ch in chs
+            # init solver with previous fit
+            ch == first(chs) || copyto!(view(Ĥ, ch, :, :), view(Ĥ, ch - 1, :, :))
 
-        for t = 1:size(dataP, 3) # for 2D, this will aways be one; for 3D this will traverse timepoints
-            view_Ĥ = view(Ĥ, ch, :, t)
-            view_dataP = view(dataP, :, ch, t)
-            # run the solver function
-            h = solver_fun!(view_Ĥ, view_dataP, prepared...)
+            for t = 1:size(dataP, 3) # for 2D, this will aways be one; for 3D this will traverse timepoints
+                view_Ĥ = view(Ĥ, ch, :, t)
+                view_dataP = view(dataP, :, ch, t)
+                # run the solver function - bychannel designs have one prepared entry per channel
+                h = solver_fun!(view_Ĥ, view_dataP, _channel_prepared(prep, ch)...)
 
-            # save the history
-            solver_history[ch] = h
+                # save the history
+                solver_history[ch, t] = h
 
-            next!(p)
+                next!(p)
+            end
         end
     end
     finish!(p)
 
-    fit_info = [prepare_fun, solver_fun!, solver_history]
+    # 2D data have a single "time"; keep the per-channel vector there
+    history = size(solver_history, 2) == 1 ? vec(solver_history) : solver_history
+    fit_info = [prepare_fun, solver_fun!, history]
     @timeit to "stderror&modelfit" if stderror
         _Ĥ = _permuteback(Ĥ)
         _stderror = calculate_stderror(X, data, _Ĥ)
@@ -155,6 +158,16 @@ function solver_main(
     return modelfit
 
 end
+
+# vectors in the prepared state are scratch space (e.g. X'y) the solvers write into; matrices
+# and factorizations are only read. bychannel states are per channel, so never shared by threads
+_scratch_copy(p::Tuple) = map(x -> x isa AbstractVector ? copy(x) : x, p)
+_scratch_copy(p) = p
+
+# bychannel designs: `prepared` is a Vector with one entry per channel; shared designs are a
+# Tuple and are the same for all channels
+_channel_prepared(p::AbstractVector, ch) = p[ch]
+_channel_prepared(p, ch) = p
 _permuteback(Ĥ::AbstractArray) = permutedims(Ĥ, (1, 3, 2))
 _permuteback(Ĥ::AbstractMatrix) = Ĥ
 
@@ -167,9 +180,9 @@ function calculate_stderror(
     beta::AbstractArray{T},
 ) where {T<:Union{Missing,<:Number}}
 
-    # remove missings
-    ix = any(.!ismissing.(data), dims = 1)[1, :]
-    if length(ix) != size(data, 2)
+    # remove timepoints with a missing in any channel
+    ix = vec(all(!ismissing, data, dims = 1))
+    if !all(ix)
         @warn(
             "Limitation: Missing data are calculated over all channels for standard error"
         )
@@ -185,15 +198,11 @@ function calculate_stderror(
         "Autocorrelation was NOT taken into account. Therefore SE are UNRELIABLE. Use at your own discretion"
     )
 
-    se = Array{T}(undef, size(data, 1), size(Xdc, 2))
-    for ch = 1:size(data, 1)
-        residualVar = var(data[ch, :] .- Xdc * beta[ch, :])
-        @assert(!isnan(residualVar), "residual Variance was NaN")
-        hat = hat_prime .* residualVar
-        #se = sqrt(diag(cfg.contrast(:,:)*hat*cfg.contrast(:,:)'));
-        se[ch, :] = sqrt.(diag(hat))
-    end
-    return se
+    # unbiased residual variance per channel: RSS / (n - p)
+    residualVar =
+        sum(abs2, data .- predict(Xdc, beta); dims = 2) ./ (size(Xdc, 1) - size(Xdc, 2))
+    @assert(!any(isnan, residualVar), "residual Variance was NaN")
+    return Array{T}(sqrt.(residualVar .* diag(hat_prime)'))
 end
 function calculate_stderror(
     X,
@@ -205,18 +214,33 @@ function calculate_stderror(
     # Hat matrix
     hat_prime = inv(Matrix(X' * X))
 
+    res = data .- predict(X, beta) # ch x time x trials, missing where data is missing
     se = Array{T2}(undef, size(data, 1), size(data, 2), size(X, 2))
     for ch = 1:size(data, 1)
         for t = 1:size(data, 2)
-            ix = .!ismissing.(data[ch, t, :])
-            # Calculate residual variance
-            #@show size(data) size(X) size(beta)
-            residualVar = var(data[ch, t, ix] .- X[ix, :] * beta[ch, t, :])
+            ix = .!ismissing.(res[ch, t, :])
+            # unbiased residual variance: RSS / (n - p)
+            residualVar = sum(abs2, res[ch, t, ix]) / (count(ix) - size(X, 2))
             @assert(!isnan(residualVar), "residual Variance was NaN")
-            hat = hat_prime .* residualVar
+            # trials with missings were not part of the fit, so not of its hat matrix either
+            hat = (all(ix) ? hat_prime : inv(Matrix(X[ix, :]' * X[ix, :]))) .* residualVar
             #se = sqrt(diag(cfg.contrast(:,:)*hat*cfg.contrast(:,:)'));
             se[ch, t, :] = sqrt.(diag(hat))
         end
     end
     return se
 end
+
+# bychannel: each channel is fit on its own designmatrix - reuse the shared implementation
+# channel-wise, which gives the per-channel hat matrix
+calculate_stderror(
+    Xs::AbstractVector{<:AbstractMatrix},
+    data::AbstractArray{<:Union{Missing,<:Number},3},
+    beta,
+) = cat(
+    [
+        calculate_stderror(Xs[ch], data[ch:ch, :, :], beta[ch:ch, :, :]) for
+        ch in axes(data, 1)
+    ]...;
+    dims = 1,
+)
