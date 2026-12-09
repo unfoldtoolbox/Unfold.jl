@@ -34,6 +34,11 @@ data_epochs, evts_epochs = UnfoldSim.predef_2x2(
 )
 
 
+# data_multsub is samples x subjects and every subject's latencies start at 0:
+# shift them to that subject's part of the concatenated data
+evts_multsub.latency .+=
+    (groupindices(groupby(evts_multsub, :subject; sort = true)) .- 1) .*
+    size(data_multsub, 1)
 data_multsub = data_multsub[:]
 data_multsub_epochs = reshape(data_multsub_epochs, size(data_multsub_epochs, 1), :)
 transform!(evts_multsub, :subject => categorical => :subject)
