@@ -97,6 +97,13 @@ SUITE["effects"] = BenchmarkGroup(["effects"])
 # designmatrix generation
 SUITE["designmat"]["lin"] =
     @benchmarkable designmatrix(UnfoldLinearModelContinuousTime, $f1, $evts, $ba1)
+# interpolate = true takes the generic time-expansion path (as do duration scaling, HRF and spline bases)
+SUITE["designmat"]["lin_interpolate"] = @benchmarkable designmatrix(
+    UnfoldLinearModelContinuousTime,
+    $f1,
+    $evts,
+    $(firbasis(τ = (-0.1, 1), sfreq = sfreq, name = "A", interpolate = true)),
+)
 SUITE["designmat"]["lmm"] = @benchmarkable designmatrix(
     UnfoldMixedModels.UnfoldLinearMixedModelContinuousTime,
     $f1_lmm,
