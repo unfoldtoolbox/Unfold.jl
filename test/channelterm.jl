@@ -136,3 +136,18 @@ end
     eff_o = Unfold.effects(Dict(:effect => [0.0]), m)
     @test eff_l.yhat ≈ eff_o.yhat
 end
+
+@testset "bychannel: solver_cv" begin
+    # each fold subsets every per-channel designmatrix with the same trials
+    m_cv = fit(
+        UnfoldLinearModel,
+        [Any => (f, times)],
+        evts,
+        data;
+        solver = solver_cv(; n_folds = 3, rng = StableRNG(1)),
+        show_progress = false,
+    )
+    @test size(modelfit(m_cv).estimate) == (nch, ntime, 3, 3)
+    @test all(isapprox.(Unfold.coef(m_cv)[:, 30, 2], effect_amp; atol = 0.1))
+    @test all(isapprox.(Unfold.coef(m_cv)[:, 30, 3], 1.0; atol = 0.1))
+end
