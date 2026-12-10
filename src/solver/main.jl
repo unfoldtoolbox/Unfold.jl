@@ -14,12 +14,22 @@ function solver_default(X, y::AbstractArray{T,3}; kwargs...) where {T}
     return solver_main(
         X,
         y;
-        prepare_fun = (x, y) -> prepare(x, y) |> prepare_pinv,
+        prepare_fun = prepare_pinv_only,
         solver_fun! = solver_pinv!,
         kwargs...,
     )
 end
 #---
+# named prepare pipelines: the function names end up in `LinearModelFit.info` and in saved .jld2
+# files, so they must be named functions (anonymous closures would serialize unreliably)
+prepare_pinv_only(x, y) = prepare(x, y) |> prepare_pinv
+prepare_xtx(x, y) = prepare(x, y) |> prepare_XTX
+prepare_xtx_pinv(x, y) = prepare(x, y) |> prepare_XTX |> prepare_pinv
+prepare_xtx_qr(x, y) = prepare(x, y) |> prepare_XTX |> prepare_qr
+prepare_xtx_cholesky(x, y) = prepare(x, y) |> prepare_XTX |> prepare_cholesky
+
+# name of a function for `LinearModelFit.info`; functors & co. fall back to their printed form
+_fnname(f) = f isa Function ? string(nameof(f)) : string(f)
 
 """
     $(SIGNATURES)
@@ -40,15 +50,15 @@ All solvers except :lsmr support GPU calculations. For lsmr on the GPU try `solv
 """
 function solver_predefined(X, y_in; solver = :lsmr, kwargs...)
     prepare_fun = if solver ∈ [:cg, :intern]
-        (x, y) -> prepare(x, y) |> prepare_XTX
+        prepare_xtx
     elseif solver == :pinv
-        (x, y) -> prepare(x, y) |> prepare_XTX |> prepare_pinv
+        prepare_xtx_pinv
     elseif solver == :qr
-        (x, y) -> prepare(x, y) |> prepare_XTX |> prepare_qr
+        prepare_xtx_qr
     elseif solver == :cholesky
-        (x, y) -> prepare(x, y) |> prepare_XTX |> prepare_cholesky
+        prepare_xtx_cholesky
     elseif solver == :lsmr
-        (x, y) -> prepare(x, y)
+        prepare
     else
         error("unknown predefined solver")
     end
@@ -135,7 +145,7 @@ function solver_main(
 
     # 2D data have a single "time"; keep the per-channel vector there
     history = size(solver_history, 2) == 1 ? vec(solver_history) : solver_history
-    fit_info = [prepare_fun, solver_fun!, history]
+    fit_info = [_fnname(prepare_fun), _fnname(solver_fun!), history]
     @timeit to "stderror&modelfit" if stderror
         _Ĥ = _permuteback(Ĥ)
         _stderror = calculate_stderror(X, data, _Ĥ)
