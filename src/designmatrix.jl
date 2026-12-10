@@ -454,20 +454,13 @@ end
 
 
 function timeexpand_cols_generic(bases, ncolsBasis, ncolsX)
-    # it could happen, e.g. for bases that are duration modulated, that each event has different amount of columns
-    # in that case, we have to go the slow route
-    cols = Vector{Int64}[]
-    for Xcol = 1:ncolsX # TODO: potential speedup is to calculate the loop only once and duplicate, only the coloffset is different per 1:ncolsX
-        for b = 1:length(bases)
-            coloffset = (Xcol - 1) * ncolsBasis
-            for c = 1:ncolsBasis
-                push!(cols, repeat([c + coloffset], length(nzrange(bases[b], c))))
-            end
-        end
-    end
-    return reduce(vcat, cols)
-
-
+    # column index of every stored entry: column c repeated by its number of entries. This can
+    # differ between events (e.g. duration-modulated bases). The order matches timeexpand_rows/_vals
+    cols_X1 = reduce(
+        vcat,
+        [inverse_rle(1:ncolsBasis, [length(nzrange(b, c)) for c = 1:ncolsBasis]) for b in bases],
+    )
+    return reduce(vcat, [cols_X1 .+ (Xcol - 1) * ncolsBasis for Xcol = 1:ncolsX])
 end
 
 function timeexpand_vals(bases, X, nTotal, ncolsX)
