@@ -28,9 +28,9 @@ For memory efficiency the designmatrix is set to missing.
 If needed, it can be reconstructed when loading the model.
 
 A `uf_metadata` entry with the Unfold, Julia & JLD2 versions is stored alongside the model.
-With `sessioninfo=true`, additionally all loaded package versions are stored under `uf_sessioninfo`.
+Additionally all loaded package versions are stored under `uf_sessioninfo` (disable with `sessioninfo=false`).
 """
-function FileIO.save(file, uf::T; compress = false, sessioninfo = false) where {T<:UnfoldModel}
+function FileIO.save(file, uf::T; compress = false, sessioninfo = true) where {T<:UnfoldModel}
     jldopen(file, "w"; compress = compress) do f
         f["uf"] = T(
             design(uf),
