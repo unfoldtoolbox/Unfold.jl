@@ -87,6 +87,11 @@ for deconv in [false, true]
         @test meta.unfold == string(pkgversion(Unfold))
         @test meta.julia == string(VERSION)
 
+        # sessioninfo is on by default
+        @test JLD2.jldopen(joinpath(save_path, "m1_compressed2.jld2")) do f
+            haskey(f, "uf_sessioninfo")
+        end
+
         save(joinpath(save_path, "m1_sessioninfo.jld2"), m1; sessioninfo = true)
         si = JLD2.jldopen(joinpath(save_path, "m1_sessioninfo.jld2")) do f
             f["uf_sessioninfo"]
