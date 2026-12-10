@@ -90,7 +90,7 @@ general purpose solver function. Calls  `prepare_fun` and iterates over the firs
 
 ## Keyword Arguments
 - `prepare_fun` : `(X,data)->prepare(X,data)` by default. Can be easily used to chain multiple preparation steps and thereby overload the solver.
-Example: `prepare_fun = (X,data)-> prepare(X,data) |> prepare_XTX |> prepare_qr`.
+Example: `prepare_fun = Unfold.prepare_xtx_qr` (equivalent to `(X,data)-> prepare(X,data) |> prepare_XTX |> prepare_qr`, but as a named function its name is stored readably in `LinearModelFit.info` and in saved .jld2 files).
 Each `prepare` function needs to `return Ĥ, data, (Xt, R_xx)` where `Ĥ` is used to save the solver results, data is a permuted version of the data (following X x ch x time, with X being continuous time, and length(time) = 1 for 2D arrays, and X being trials for 3D arrays and length(time) = length of epochs)
 
 - `solver_fun!` : a function taking the inputs `(Ĥ::vectorview(Matrix),data::vectorview(Array),prepared::Tuple)`, the output of the `prepare_fun`, but along a single channel & `time` (in case of 3D data)
