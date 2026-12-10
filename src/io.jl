@@ -20,14 +20,17 @@ _modelcols(form::FormulaTerm, events) = modelcols(form.rhs, events)
 
 
 """
-    FileIO.save(file, uf::T; compress=false) where {T<:UnfoldModel}
+    FileIO.save(file, uf::T; compress=false, sessioninfo=false) where {T<:UnfoldModel}
 
 Save UnfoldModel in a (by default uncompressed) .jld2 file.
 
 For memory efficiency the designmatrix is set to missing.
 If needed, it can be reconstructed when loading the model.
+
+A `uf_metadata` entry with the Unfold, Julia & JLD2 versions is stored alongside the model.
+With `sessioninfo=true`, additionally all loaded package versions are stored under `uf_sessioninfo`.
 """
-function FileIO.save(file, uf::T; compress = false) where {T<:UnfoldModel}
+function FileIO.save(file, uf::T; compress = false, sessioninfo = false) where {T<:UnfoldModel}
     jldopen(file, "w"; compress = compress) do f
         f["uf"] = T(
             design(uf),
@@ -40,7 +43,27 @@ function FileIO.save(file, uf::T; compress = false) where {T<:UnfoldModel}
             ],
             uf.modelfit,
         )
+        f["uf_metadata"] = (
+            unfold = string(something(pkgversion(Unfold), "unversioned")),
+            julia = string(VERSION),
+            jld2 = string(pkgversion(JLD2)),
+        )
+        sessioninfo && (f["uf_sessioninfo"] = _session_info())
     end
+end
+
+# compact list of all loaded package versions, as a poor man's Pkg.status()
+function _session_info()
+    pkgs = sort!(collect(Base.loaded_modules); by = p -> string(p.second))
+    return join(["$(m) v$(something(pkgversion(m), "?"))" for (_, m) in pkgs if pkgversion(m) !== nothing], ", ")
+end
+
+# `metadata` is `nothing` for files saved before `uf_metadata` existed
+function _report_metadata(metadata)
+    metadata === nothing && return
+    saved = string(get(metadata, :unfold, "unknown"))
+    current = string(something(pkgversion(Unfold), "unversioned"))
+    saved != current && @info "The loaded model was saved with Unfold $saved, you are running Unfold $current"
 end
 
 """
@@ -59,9 +82,16 @@ Load UnfoldModel from a .jld2 file.
 
 By default, the designmatrix is reconstructed. If it is not needed set `generate_Xs=false`
 which improves time-efficiency.
+
+If the file contains `uf_metadata` (written by `FileIO.save`), an `@info` is printed when it was
+saved with a different Unfold version than the running one.
 """
 function FileIO.load(file, ::Type{<:UnfoldModel}; generate_Xs = true)
-    uf = jldopen(f -> f["uf"], file, "r")
+    uf, metadata = jldopen(file, "r") do f
+        meta = haskey(f, "uf_metadata") ? f["uf_metadata"] : nothing
+        return f["uf"], meta
+    end
+    _report_metadata(metadata)
 
     form = formulas(designmatrix(uf))
     events = Unfold.events(designmatrix(uf))

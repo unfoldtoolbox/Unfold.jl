@@ -73,5 +73,25 @@ for deconv in [false, true]
         @test isempty(modelmatrix(designmatrix(m1_loaded_without_dm)[2])) ==
               (deconv == true)
 
+        # solver info is stored as (portable) strings, not function objects
+        _has_function(x) = x isa Function ||
+            (x isa Union{AbstractArray,Tuple,NamedTuple,AbstractDict} && any(_has_function, x))
+        @test !_has_function(m1.modelfit.info)
+        @test !_has_function(m1_loaded.modelfit.info)
+
+        # version metadata is stored alongside the model
+        JLD2 = Unfold.JLD2
+        meta = JLD2.jldopen(joinpath(save_path, "m1_compressed2.jld2")) do f
+            f["uf_metadata"]
+        end
+        @test meta.unfold == string(pkgversion(Unfold))
+        @test meta.julia == string(VERSION)
+
+        save(joinpath(save_path, "m1_sessioninfo.jld2"), m1; sessioninfo = true)
+        si = JLD2.jldopen(joinpath(save_path, "m1_sessioninfo.jld2")) do f
+            f["uf_sessioninfo"]
+        end
+        @test occursin("Unfold v", si)
+
     end
 end
