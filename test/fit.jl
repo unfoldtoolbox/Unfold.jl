@@ -438,6 +438,16 @@ end
     @test m2.info[3] isa Vector && length(m2.info[3]) == 2
 end
 
+@testset "lsmr history does not keep maxiter-sized buffers (#405)" begin
+    rng = StableRNG(6)
+    X = hcat(ones(50_000), randn(rng, 50_000))
+    data = randn(rng, 2, 50_000)
+    m = Unfold.solver_default(X, data; show_progress = false)
+    h = m.info[3]
+    @test all(x -> x.isconverged, h)
+    @test Base.summarysize(h) < sizeof(data) / 10 # was ~3x sizeof(data)
+end
+
 @testset "X'X solvers on 3D (epoched) data" begin
     rng = StableRNG(5)
     X = hcat(ones(200), randn(rng, 200, 3))
