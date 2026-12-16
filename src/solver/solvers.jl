@@ -62,13 +62,25 @@ function prepare_qr(Ĥ, data, Xt, R_xx, R_xy)
 end
 
 #----- LSMR -----
-solver_lsmr!(beta, data, X) = IterativeSolvers.lsmr!(beta, X, data; log = true)[2]
+solver_lsmr!(beta, data, X) =
+    _compact_history!(IterativeSolvers.lsmr!(beta, X, data; log = true)[2])
+
+# IterativeSolvers reserves history vectors of length `maxiter` (= #samples for lsmr) and
+# shrinks them via `resize!`, which keeps the full buffer allocated. Copy to release it (#405).
+function _compact_history!(h)
+    for k in keys(h.data)
+        v = h.data[k]
+        v isa AbstractArray && (h.data[k] = copy(v))
+    end
+    return h
+end
 
 
 #----- CG -----
 function solver_cg!(beta, data, Xt, R_xx, R_xy)
     calc_Rxy!(R_xy, Xt, data)
     _, h = Unfold.IterativeSolvers.cg!(beta, R_xx, R_xy, log = true)
+    return _compact_history!(h)
 end
 
 #----- Intern -----
